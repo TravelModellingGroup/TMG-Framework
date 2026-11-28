@@ -841,6 +841,15 @@ public class TestCompiler
     }
 
     [TestMethod]
+    public void TestMatrixExponential()
+    {
+        CompareMatrix("E() ^ A", new IModule[]
+        {
+                CreateMatrixData("A", -1, 0, 1, 2)
+        }, MathF.Exp(-1.0f), MathF.Exp(0.0f), MathF.Exp(1.0f), MathF.Exp(2.0f));
+    }
+
+    [TestMethod]
     public void TestMatrixExponent2()
     {
         CompareMatrix("(A + 1) ^ (B - 1)", new IModule[]

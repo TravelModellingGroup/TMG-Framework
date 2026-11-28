@@ -33,7 +33,9 @@ public sealed class Exponent : BinaryExpression
         // see if we have two values, in this case we can skip doing the matrix operation
         if (lhs.IsValue && rhs.IsValue)
         {
-            return new ComputationResult((float)Math.Pow(lhs.LiteralValue, rhs.LiteralValue));
+            return new ComputationResult(lhs.LiteralValue == MathF.E
+                ? MathF.Exp(rhs.LiteralValue)
+                : MathF.Pow(lhs.LiteralValue, rhs.LiteralValue));
         }
         // float / matrix
         if (lhs.IsValue)
@@ -42,13 +44,27 @@ public sealed class Exponent : BinaryExpression
             {
                 var retVector = rhs.Accumulator ? rhs.VectorData : new Vector(rhs.VectorData);
                 var flat = retVector.Data;
-                VectorHelper.Pow(flat, lhs.LiteralValue, rhs.VectorData.Data);
+                if (lhs.LiteralValue == MathF.E)
+                {
+                    VectorHelper.Exp(flat, rhs.VectorData.Data);
+                }
+                else
+                {
+                    VectorHelper.Pow(flat, lhs.LiteralValue, rhs.VectorData.Data);
+                }
                 return new ComputationResult(retVector, true);
             }
             else
             {
                 var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
-                VectorHelper.Pow(retMatrix.Data, lhs.LiteralValue, rhs.OdData.Data);
+                if (lhs.LiteralValue == MathF.E)
+                {
+                    VectorHelper.Exp(retMatrix.Data, rhs.OdData.Data);
+                }
+                else
+                {
+                    VectorHelper.Pow(retMatrix.Data, lhs.LiteralValue, rhs.OdData.Data);
+                }
                 return new ComputationResult(retMatrix, true);
             }
         }

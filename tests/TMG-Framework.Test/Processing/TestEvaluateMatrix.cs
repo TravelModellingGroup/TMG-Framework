@@ -19,12 +19,39 @@
 
 using TMG.Processing;
 using TMG.Test.Utilities;
+using ScalarBaseFunction = XTMF2.BaseFunction<float>;
 
 namespace TMG.Test.Processing;
 
 [TestClass]
 public class TestEvaluateMatrix
 {
+    [TestMethod]
+    public void InvokePreloadsEachVariableOnce()
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(2));
+        var matrix = new Matrix(categories, categories);
+        matrix.Data[0] = 1f;
+        matrix.Data[1] = 2f;
+        matrix.Data[2] = 3f;
+        matrix.Data[3] = 4f;
+        var scalar = new CountingScalarSource(2f) { Name = "S" };
+        var eval = new EvaluateMatrix()
+        {
+            Expression = Helper.CreateParameter("S * M + S"),
+            Variables = new XTMF2.IModule[]
+            {
+                scalar,
+                Helper.CreateParameter(matrix, "M")
+            }
+        };
+
+        var result = eval.Invoke();
+
+        Assert.AreEqual(1, scalar.InvocationCount);
+        CollectionAssert.AreEqual(new[] { 4f, 6f, 8f, 10f }, result.Data.ToArray());
+    }
+
     [TestMethod]
     public void LargeMatrixMathFMA()
     {
@@ -46,6 +73,17 @@ public class TestEvaluateMatrix
         Assert.IsTrue(eval.RuntimeValidation(ref error), error);
         var res = eval.Invoke();
         Assert.IsNotNull(res);
+    }
+
+    private sealed class CountingScalarSource(float value) : ScalarBaseFunction
+    {
+        public int InvocationCount;
+
+        public override float Invoke()
+        {
+            Interlocked.Increment(ref InvocationCount);
+            return value;
+        }
     }
 }
 

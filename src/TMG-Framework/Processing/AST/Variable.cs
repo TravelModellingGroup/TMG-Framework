@@ -35,6 +35,10 @@ public sealed class Variable : Value
         {
             return new ComputationResult("Unable to find a data source named '" + Name + "'!");
         }
+        if (source is PreloadedVariable preloaded)
+        {
+            return preloaded.Evaluate();
+        }
         if (source is IFunction<Matrix> odSource)
         {
             return new ComputationResult(odSource.Invoke(), false);
@@ -52,5 +56,28 @@ public sealed class Variable : Value
             return new ComputationResult(new Vector(map.Invoke()), true, ComputationResult.VectorDirection.Unassigned);
         }
         return new ComputationResult("The data source '" + Name + "' was not of a valid resource type!");
+    }
+}
+
+internal sealed class PreloadedVariable : BaseModule
+{
+    private readonly object _value;
+
+    public PreloadedVariable(string? name, object value)
+    {
+        Name = name;
+        _value = value;
+    }
+
+    public ComputationResult Evaluate()
+    {
+        return _value switch
+        {
+            Matrix matrix => new ComputationResult(matrix, false),
+            Vector vector => new ComputationResult(vector, false),
+            float scalar => new ComputationResult(scalar),
+            Categories categories => new ComputationResult(new Vector(categories), true, ComputationResult.VectorDirection.Unassigned),
+            _ => throw new InvalidOperationException($"Unsupported preloaded variable type {_value.GetType().FullName}.")
+        };
     }
 }

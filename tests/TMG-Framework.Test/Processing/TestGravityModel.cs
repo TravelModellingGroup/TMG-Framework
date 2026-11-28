@@ -45,7 +45,7 @@ public class TestGravityModel
             Attraction = Helper.CreateParameter(attraction),
             Production = Helper.CreateParameter(production),
             Friction = Helper.CreateParameter(friction),
-            MaxError = Helper.CreateParameter(0.25f),
+            MaxError = Helper.CreateParameter(0.00001f),
             MaxIterations = Helper.CreateParameter(100)
         };
         var ret = gm.Invoke();

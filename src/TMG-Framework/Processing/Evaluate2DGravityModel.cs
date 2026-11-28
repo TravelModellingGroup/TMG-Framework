@@ -40,14 +40,30 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
     [Parameter(Name = "Max Error", Index = 4, DefaultValue = "0.05", Description = "The maximum amount of error before terminating.")]
     public IFunction<float> MaxError = null!;
 
+    public enum Balance
+    {
+        NoBalancing,
+        AverageProductionAttraction,
+        MatchToProduction,
+        MatchToAttraction
+    }
+
+    [SubModule(Name = "Spatial Aggregation Map", Required = false, Index = 5, Description = "Optional category map for balancing production and attraction within each destination category. If omitted, balancing is global.")]
+    public IFunction<CategoryMap>? SpatialAggregationMap;
+
+    [Parameter(Name = "Production Attraction Balancing", Index = 6, DefaultValue = nameof(Balance.MatchToProduction), Description = "The method used to balance production and attraction before running the gravity model.")]
+    public IFunction<Balance>? BalanceFunction;
+
     private static void Apply(Matrix ret, Matrix friction, Vector production,
         Vector attraction, Vector attractionStar, float[] columnTotals)
     {
-        Parallel.For(0, production.Count, new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount },
-            () => new float[columnTotals.Length],
-            (flatOrigin, state, localTotals) =>
+        var parallelOptions = new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount };
+        Parallel.For(0, production.Count, parallelOptions, flatOrigin =>
+        {
+            var sProduction = production.Data;
+            // check to see if there is no production, if not skip this
+            if (sProduction[flatOrigin] > 0)
             {
-                var sProduction = production.Data;
                 var length = sProduction.Length;
                 var rowIndex = length * flatOrigin;
                 var sAttraction = attraction.Data;
@@ -55,30 +71,30 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
                 var sRet = ret.Data.Slice(rowIndex, length);
                 var sAttractionStar = attractionStar.Data;
 
-                // check to see if there is no production, if not skip this
-                if (sProduction[flatOrigin] > 0)
+                var sumAf = VectorHelper.Multiply3AndSum(sFriction, sAttraction, sAttractionStar);
+                sumAf = sProduction[flatOrigin] / sumAf;
+                if (float.IsInfinity(sumAf) | float.IsNaN(sumAf))
                 {
-                    var sumAf = VectorHelper.Multiply3AndSum(sFriction, sAttraction, sAttractionStar);
-                    sumAf = (sProduction[flatOrigin] / sumAf);
-                    if (float.IsInfinity(sumAf) | float.IsNaN(sumAf))
-                    {
-                        // this needs to be 0f, otherwise we will be making the attractions have to be balanced higher
-                        sumAf = 0f;
-                    }
-                    VectorHelper.Multiply3Scalar1AndColumnSum(sRet, sFriction, sAttraction, sAttractionStar, sumAf, localTotals.AsSpan());
+                    // this needs to be 0f, otherwise we will be making the attractions have to be balanced higher
+                    sumAf = 0f;
                 }
-                return localTotals;
-            },
-        localTotals =>
-        {
-            lock (columnTotals)
-            {
-                VectorHelper.Add(columnTotals, 0, columnTotals, 0, localTotals, 0, columnTotals.Length);
+                VectorHelper.Multiply(sRet, sFriction, sAttraction, sAttractionStar, sumAf);
             }
+        });
+
+        var columnCount = columnTotals.Length;
+        Parallel.For(0, columnCount, parallelOptions, flatDestination =>
+        {
+            var columnTotal = 0.0f;
+            for (int flatOrigin = 0; flatOrigin < production.Count; flatOrigin++)
+            {
+                columnTotal += ret.Data[flatOrigin * columnCount + flatDestination];
+            }
+            columnTotals[flatDestination] = columnTotal;
         });
     }
 
-    private bool Balance(Vector flatAttractions, Vector flatAttractionStar, float epsilon, float[] columnTotals)
+    private bool CheckBalanced(Vector flatAttractions, Vector flatAttractionStar, float epsilon, float[] columnTotals)
     {
         VectorHelper.Divide(columnTotals.AsSpan(), flatAttractions.Data, columnTotals.AsSpan());
         VectorHelper.Multiply(flatAttractionStar.Data, flatAttractionStar.Data, columnTotals);
@@ -86,40 +102,161 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
         return VectorHelper.AreBoundedBy(columnTotals, 0, 1.0f, epsilon, columnTotals.Length);
     }
 
+    private int[] CreateGroupIndexes(Categories categories, CategoryMap? aggregationMap, out int groupCount)
+    {
+        var groupIndexes = new int[categories.Count];
+        if (aggregationMap is null)
+        {
+            groupCount = 1;
+            return groupIndexes;
+        }
+
+        if (aggregationMap is null || aggregationMap.Base != categories)
+        {
+            throw new XTMFRuntimeException(this, "The spatial aggregation map must use the production and attraction categories as its base.");
+        }
+
+        Dictionary<CategoryIndex, CategoryIndex> categoryToGroup;
+        try
+        {
+            categoryToGroup = aggregationMap.CreateIndex();
+        }
+        catch (ArgumentException exception)
+        {
+            throw new XTMFRuntimeException(this, "The spatial aggregation map must assign each model category to exactly one group.", exception);
+        }
+
+        if (categoryToGroup.Count != categories.Count)
+        {
+            throw new XTMFRuntimeException(this, "The spatial aggregation map must assign each model category to exactly one group.");
+        }
+
+        for (int i = 0; i < groupIndexes.Length; i++)
+        {
+            if (!categoryToGroup.TryGetValue(i, out var groupIndex))
+            {
+                throw new XTMFRuntimeException(this, $"The spatial aggregation map does not include model category at flat index {i}.");
+            }
+            groupIndexes[i] = groupIndex;
+        }
+        groupCount = aggregationMap.Destination.Count;
+        return groupIndexes;
+    }
+
+    private static float ScaleForTotals(float targetTotal, float currentTotal)
+    {
+        var scale = targetTotal / currentTotal;
+        return float.IsFinite(scale) ? scale : 0.0f;
+    }
+
+    private void ApplyInputBalance(ref Vector production, ref Vector attraction, Balance balance,
+        int[] groupIndexes, int groupCount)
+    {
+        if (balance == Balance.NoBalancing)
+        {
+            return;
+        }
+
+        var productionTotals = new float[groupCount];
+        var attractionTotals = new float[groupCount];
+        var flatProduction = production.Data;
+        var flatAttraction = attraction.Data;
+        for (int i = 0; i < groupIndexes.Length; i++)
+        {
+            var group = groupIndexes[i];
+            productionTotals[group] += flatProduction[i];
+            attractionTotals[group] += flatAttraction[i];
+        }
+
+        switch (balance)
+        {
+            case Balance.MatchToProduction:
+                var matchedAttraction = new Vector(attraction);
+                var matchedAttractionData = matchedAttraction.Data;
+                for (int i = 0; i < groupIndexes.Length; i++)
+                {
+                    var group = groupIndexes[i];
+                    matchedAttractionData[i] = flatAttraction[i] *
+                        ScaleForTotals(productionTotals[group], attractionTotals[group]);
+                }
+                attraction = matchedAttraction;
+                break;
+
+            case Balance.MatchToAttraction:
+                var matchedProduction = new Vector(production);
+                var matchedProductionData = matchedProduction.Data;
+                for (int i = 0; i < groupIndexes.Length; i++)
+                {
+                    var group = groupIndexes[i];
+                    matchedProductionData[i] = flatProduction[i] *
+                        ScaleForTotals(attractionTotals[group], productionTotals[group]);
+                }
+                production = matchedProduction;
+                break;
+
+            case Balance.AverageProductionAttraction:
+                var averagedProduction = new Vector(production);
+                var averagedAttraction = new Vector(attraction);
+                var averagedProductionData = averagedProduction.Data;
+                var averagedAttractionData = averagedAttraction.Data;
+                for (int i = 0; i < groupIndexes.Length; i++)
+                {
+                    var group = groupIndexes[i];
+                    var averageTotal = productionTotals[group] * 0.5f + attractionTotals[group] * 0.5f;
+                    averagedProductionData[i] = flatProduction[i] *
+                        ScaleForTotals(averageTotal, productionTotals[group]);
+                    averagedAttractionData[i] = flatAttraction[i] *
+                        ScaleForTotals(averageTotal, attractionTotals[group]);
+                }
+                production = averagedProduction;
+                attraction = averagedAttraction;
+                break;
+
+            default:
+                throw new XTMFRuntimeException(this, $"Unknown production-attraction balancing value: {balance}.");
+        }
+    }
+
     public override Matrix Invoke()
     {
         var production = Production.Invoke();
         var attraction = Attraction.Invoke();
         var friction = Friction.Invoke();
-        var attractionStar = new Vector(attraction);
-        SetToOne(attractionStar);
-        var ret = new Matrix(friction);
         var maxIterations = MaxIterations.Invoke();
         var maxError = MaxError.Invoke();
+        var balance = BalanceFunction?.Invoke() ?? Balance.MatchToProduction;
         if (production.Categories != attraction.Categories)
         {
             throw new XTMFRuntimeException(this, "The production and attraction are not of the same type.");
         }
-        if (production.Categories != friction.RowCategories)
+        if (production.Categories != friction.RowCategories || attraction.Categories != friction.ColumnCategories)
         {
             throw new XTMFRuntimeException(this, "The production and friction are not of the same type.");
         }
+
+        var aggregationMap = SpatialAggregationMap?.Invoke();
+        var groupIndexes = CreateGroupIndexes(production.Categories, aggregationMap, out var groupCount);
+        ApplyInputBalance(ref production, ref attraction, balance, groupIndexes, groupCount);
+
+        var attractionStar = new Vector(attraction);
+        SetToOne(attractionStar);
+        var ret = new Matrix(friction);
         float[] columnTotals = new float[attraction.Data.Length];
         int iteration = 0;
+        bool balanced;
         do
         {
             Array.Clear(columnTotals, 0, columnTotals.Length);
             Apply(ret, friction, production, attraction, attractionStar, columnTotals);
-        } while (!Balance(attraction, attractionStar, maxError, columnTotals) || (++iteration < maxIterations));
+            balanced = CheckBalanced(attraction, attractionStar, maxError, columnTotals);
+            iteration++;
+        } while (!balanced && iteration < maxIterations);
+        Console.WriteLine($"Iterations: {iteration}, Balanced: {balanced}");
         return ret;
     }
 
     private static void SetToOne(Vector attractionStar)
     {
-        var aStarData = attractionStar.Data;
-        for (int i = 0; i < aStarData.Length; i++)
-        {
-            aStarData[i] = 1.0f;
-        }
+        attractionStar.Data.Fill(1.0f);
     }
 }

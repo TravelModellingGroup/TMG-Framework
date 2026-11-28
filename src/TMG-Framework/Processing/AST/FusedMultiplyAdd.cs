@@ -115,12 +115,8 @@ public sealed class FusedMultiplyAdd : Expression
                 var flatLhs = lhs.LiteralValue;
                 var flatRhs = rhs.OdData.Data;
                 var flatAdd = add.LiteralValue;
-                var rowSize = retMatrix.RowCategories.Count;
-                for (int i = 0; i < rowSize; i++)
-                {
-                    VectorHelper.FusedMultiplyAdd(flatRet, flatRhs,
-                        flatLhs, flatAdd);
-                }
+                VectorHelper.FusedMultiplyAdd(flatRet, flatRhs,
+                    flatLhs, flatAdd);
                 return new ComputationResult(retMatrix, true);
             }
         }
@@ -527,8 +523,8 @@ public sealed class FusedMultiplyAdd : Expression
             return false;
         }
         return !(!MulLhs.OptimizeAst(ref MulLhs, ref error)
-                || !MulLhs.OptimizeAst(ref MulRhs, ref error)
-                || !MulLhs.OptimizeAst(ref Add, ref error));
+                || !MulRhs.OptimizeAst(ref MulRhs, ref error)
+                || !Add.OptimizeAst(ref Add, ref error));
     }
 }
 
