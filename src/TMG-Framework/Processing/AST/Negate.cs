@@ -49,27 +49,40 @@ public sealed class Negate : MonoExpression
         return true;
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         if (InnerExpression is null)
         {
             return new ComputationResult("Unable to evaluate Negate with null operand starting at position " + Start + "!");
         }
 
-        var inner = InnerExpression.Evaluate(dataSources);
+        var inner = InnerExpression.Evaluate(dataSources, context);
+        ComputationResult? result = null;
+        try
+        {
+            return result = inner.Error ? inner : EvaluateInner(inner, context);
+        }
+        finally
+        {
+            context.ReleaseOperands(result, [inner]);
+        }
+    }
+
+    private ComputationResult EvaluateInner(ComputationResult inner, EvaluationContext context)
+    {
         if (inner.IsValue)
         {
             return new ComputationResult(-inner.LiteralValue);
         }
         else if (inner.IsVectorResult)
         {
-            var ret = inner.Accumulator ? inner.VectorData : new Vector(inner.VectorData);
+            var ret = inner.Accumulator ? inner.VectorData : context.RentVector(inner.VectorData);
             VectorHelper.Negate(ret.Data, inner.VectorData.Data);
             return new ComputationResult(ret, true, inner.Direction);
         }
         else
         {
-            var ret = inner.Accumulator ? inner.OdData : new Matrix(inner.OdData);
+            var ret = inner.Accumulator ? inner.OdData : context.RentMatrix(inner.OdData);
             var flatRet = ret.Data;
             var flatInner = inner.OdData.Data;
             VectorHelper.Negate(flatRet, flatInner);

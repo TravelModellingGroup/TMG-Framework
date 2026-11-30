@@ -31,7 +31,19 @@ public abstract class AstNode
         Start = start;
     }
 
-    public abstract ComputationResult Evaluate(IModule[] dataSources);
+    /// <summary>
+    /// Evaluates using pooled intermediate storage. An owned matrix or vector result must
+    /// be disposed by the caller; a result that directly references an input remains borrowed.
+    /// </summary>
+    public ComputationResult Evaluate(IModule[] dataSources)
+    {
+        using var context = new EvaluationContext();
+        var result = Evaluate(dataSources, context);
+        context.Detach(result);
+        return result;
+    }
+
+    internal abstract ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context);
 
     internal abstract bool OptimizeAst(
         ref Expression ex,
@@ -92,6 +104,7 @@ public class ComputationResult
         OdData = res.OdData;
         LiteralValue = res.LiteralValue;
         VectorData = res.VectorData;
+        Accumulator = res.Accumulator;
         Direction = direction;
     }
 

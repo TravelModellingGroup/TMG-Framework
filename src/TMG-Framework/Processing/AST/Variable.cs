@@ -28,7 +28,7 @@ public sealed class Variable : Value
         Name = name;
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         var source = dataSources.FirstOrDefault(d => d.Name == Name);
         if (source == null)
@@ -37,7 +37,7 @@ public sealed class Variable : Value
         }
         if (source is PreloadedVariable preloaded)
         {
-            return preloaded.Evaluate();
+            return preloaded.Evaluate(context);
         }
         if (source is IFunction<Matrix> odSource)
         {
@@ -53,7 +53,7 @@ public sealed class Variable : Value
         }
         if (source is IFunction<Categories> map)
         {
-            return new ComputationResult(new Vector(map.Invoke()), true, ComputationResult.VectorDirection.Unassigned);
+            return new ComputationResult(context.RentVector(map.Invoke()), true, ComputationResult.VectorDirection.Unassigned);
         }
         return new ComputationResult("The data source '" + Name + "' was not of a valid resource type!");
     }
@@ -69,14 +69,14 @@ internal sealed class PreloadedVariable : BaseModule
         _value = value;
     }
 
-    public ComputationResult Evaluate()
+    public ComputationResult Evaluate(EvaluationContext context)
     {
         return _value switch
         {
             Matrix matrix => new ComputationResult(matrix, false),
             Vector vector => new ComputationResult(vector, false),
             float scalar => new ComputationResult(scalar),
-            Categories categories => new ComputationResult(new Vector(categories), true, ComputationResult.VectorDirection.Unassigned),
+            Categories categories => new ComputationResult(context.RentVector(categories), true, ComputationResult.VectorDirection.Unassigned),
             _ => throw new InvalidOperationException($"Unsupported preloaded variable type {_value.GetType().FullName}.")
         };
     }

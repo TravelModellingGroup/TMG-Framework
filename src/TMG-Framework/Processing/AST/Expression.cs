@@ -685,7 +685,7 @@ public abstract class BinaryExpression : Expression
 
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         ComputationResult lhs = null!;
         ComputationResult rhs = null!;
@@ -697,25 +697,41 @@ public abstract class BinaryExpression : Expression
         {
             return new ComputationResult($"BinaryExpression at position {Start} has no RHS!");
         }
-        Parallel.Invoke(
-            () => lhs = Lhs.Evaluate(dataSources),
-            () => rhs = Rhs.Evaluate(dataSources));
-        if (lhs.Error)
+        ComputationResult? result = null;
+        try
         {
-            return lhs;
+            Parallel.Invoke(
+                () => lhs = Lhs.Evaluate(dataSources, context),
+                () => rhs = Rhs.Evaluate(dataSources, context));
+            if (lhs.Error)
+            {
+                return lhs;
+            }
+            else if (rhs.Error)
+            {
+                return rhs;
+            }
+            if (!ValidateSizes(lhs, rhs, Start, out var errorResult))
+            {
+                return errorResult;
+            }
+            return result = Evaluate(lhs, rhs, context);
         }
-        else if (rhs.Error)
+        finally
         {
-            return rhs;
+            context.ReleaseOperands(result, [lhs, rhs]);
         }
-        if (!ValidateSizes(lhs, rhs, Start, out var errorResult))
-        {
-            return errorResult;
-        }
-        return Evaluate(lhs, rhs);
     }
 
-    public abstract ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs);
+    public ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs)
+    {
+        using var context = new EvaluationContext();
+        var result = Evaluate(lhs, rhs, context);
+        context.Detach(result);
+        return result;
+    }
+
+    internal abstract ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs, EvaluationContext context);
 
     internal override bool OptimizeAst(ref Expression ex,
         [NotNullWhen(false)] ref string? error)
@@ -759,13 +775,13 @@ public class Bracket : MonoExpression
 
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         if (InnerExpression is null)
         {
             return new ComputationResult($"Bracket at position {Start} has no inner expression!");
         }
-        return InnerExpression.Evaluate(dataSources);
+        return InnerExpression.Evaluate(dataSources, context);
     }
 
     internal override bool OptimizeAst(ref Expression ex,
@@ -793,7 +809,7 @@ public class Literal : Value
         Value = value;
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         return new ComputationResult(Value);
     }

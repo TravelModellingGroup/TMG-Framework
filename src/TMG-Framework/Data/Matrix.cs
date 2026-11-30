@@ -22,7 +22,8 @@ using static TMG.Utilities.ExceptionHelper;
 namespace TMG;
 
 /// <summary>
-/// A 2D representation with categories for rows and columns
+/// A 2D representation with categories for rows and columns.
+/// Constructors initialize all cells to zero, including when using pooled storage.
 /// </summary>
 public sealed class Matrix : IDisposable
 {
@@ -88,6 +89,10 @@ public sealed class Matrix : IDisposable
         _backingMemory = allocator is null ?
             new float[size].AsMemory()
             : (_allocator = allocator.Rent(size)).Memory[..size];
+        if (allocator is not null)
+        {
+            Data.Clear();
+        }
     }
 
     /// <summary>
@@ -108,6 +113,10 @@ public sealed class Matrix : IDisposable
         _backingMemory = allocator is null ?
             new float[size].AsMemory() :
             (_allocator = allocator.Rent(size)).Memory[..size];
+        if (allocator is not null)
+        {
+            Data.Clear();
+        }
     }
 
     /// <summary>
@@ -135,6 +144,10 @@ public sealed class Matrix : IDisposable
         _backingMemory = allocator is null ?
             new float[size].AsMemory() :
             (_allocator = allocator.Rent(size)).Memory[..size];
+        if (allocator is not null)
+        {
+            Data.Clear();
+        }
     }
 
     /// <summary>
@@ -249,5 +262,6 @@ public sealed class Matrix : IDisposable
         Thread.MemoryBarrier();
         _allocator?.Dispose();
         _allocator = null;
+        GC.SuppressFinalize(this);
     }
 }

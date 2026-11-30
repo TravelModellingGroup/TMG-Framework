@@ -48,12 +48,45 @@ public class TestGravityModel
             MaxError = Helper.CreateParameter(0.00001f),
             MaxIterations = Helper.CreateParameter(100)
         };
-        var ret = gm.Invoke();
+        using var ret = gm.Invoke();
         var result = ret.Data;
         Assert.AreSame(categories, ret.RowCategories);
         Assert.AreEqual(0.5f, result[0], 0.0001f);
         Assert.AreEqual(1.5f, result[1], 0.0001f);
         Assert.AreEqual(1f, result[2], 0.0001f);
         Assert.AreEqual(1f, result[3], 0.0001f);
+    }
+
+    [TestMethod]
+    public void Gravity2DRepeatedRunsClearZeroProductionRows()
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(2));
+        using var friction = new Matrix(categories, categories);
+        friction.Data.Fill(1f);
+        using var production = new Vector(categories);
+        production.Data.Fill(2f);
+        using var attraction = new Vector(categories);
+        attraction.Data.Fill(2f);
+        var gm = new Evaluate2DGravityModel()
+        {
+            Attraction = Helper.CreateParameter(attraction),
+            Production = Helper.CreateParameter(production),
+            Friction = Helper.CreateParameter(friction),
+            MaxError = Helper.CreateParameter(0.00001f),
+            MaxIterations = Helper.CreateParameter(100)
+        };
+
+        using (var first = gm.Invoke())
+        {
+            Assert.AreEqual(1f, first.Data[0], 0.0001f);
+        }
+
+        production.Data[0] = 0f;
+        using var result = gm.Invoke();
+        Assert.AreEqual(4, result.Data.Length);
+        Assert.AreEqual(0f, result.Data[0]);
+        Assert.AreEqual(0f, result.Data[1]);
+        Assert.AreEqual(1f, result.Data[2], 0.0001f);
+        Assert.AreEqual(1f, result.Data[3], 0.0001f);
     }
 }

@@ -75,6 +75,90 @@ public class TestEvaluateMatrix
         Assert.IsNotNull(res);
     }
 
+    [TestMethod]
+    public void ConcurrentInvocationsPreserveInputsAndPreviouslyReturnedResults()
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(2));
+        using var input = new Matrix(categories, categories);
+        input.Data.Fill(2f);
+        var evaluator = new EvaluateMatrix
+        {
+            Expression = Helper.CreateParameter("A + Sum(A + 1)"),
+            Variables = [Helper.CreateParameter(input, "A")]
+        };
+        var outputs = new Matrix[16];
+        try
+        {
+            Parallel.For(0, outputs.Length, i => outputs[i] = evaluator.Invoke());
+            foreach (var output in outputs)
+            {
+                CollectionAssert.AreEqual(new[] { 14f, 14f, 14f, 14f }, output.Data.ToArray());
+            }
+            outputs[0].Data.Fill(99f);
+            Assert.AreEqual(14f, outputs[1].Data[0]);
+            Assert.AreEqual(2f, input.Data[0]);
+        }
+        finally
+        {
+            foreach (var output in outputs)
+            {
+                output?.Dispose();
+            }
+        }
+    }
+
+    [TestMethod]
+    public void EvaluatorsRecompileChangesAndDoNotReuseAnAstAfterCompilationFails()
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(2));
+        using var matrix = new Matrix(categories, categories);
+        using var vector = new Vector(categories);
+        matrix.Data.Fill(1f);
+        vector.Data.Fill(1f);
+        var text = new MutableExpressionSource { Text = "A + 1" };
+        var matrixEvaluator = new EvaluateMatrix
+        {
+            Expression = text,
+            Variables = [Helper.CreateParameter(matrix, "A")]
+        };
+        var vectorEvaluator = new EvaluateVector
+        {
+            Expression = text,
+            Variables = [Helper.CreateParameter(vector, "A")]
+        };
+        var scalarEvaluator = new EvaluateScalar
+        {
+            Expression = text,
+            Variables = [Helper.CreateParameter(1f, "A")]
+        };
+
+        void AssertValues(float expected)
+        {
+            using var matrixResult = matrixEvaluator.Invoke();
+            using var vectorResult = vectorEvaluator.Invoke();
+            Assert.AreEqual(expected, matrixResult.Data[0]);
+            Assert.AreEqual(expected, vectorResult.Data[0]);
+            Assert.AreEqual(expected, scalarEvaluator.Invoke());
+        }
+
+        AssertValues(2f);
+        text.Text = "(";
+        for (int i = 0; i < 2; i++)
+        {
+            Helper.ThrowsException<XTMF2.XTMFRuntimeException>(() => { using var result = matrixEvaluator.Invoke(); });
+            Helper.ThrowsException<XTMF2.XTMFRuntimeException>(() => { using var result = vectorEvaluator.Invoke(); });
+            Helper.ThrowsException<XTMF2.XTMFRuntimeException>(() => scalarEvaluator.Invoke());
+        }
+        text.Text = "A + 2";
+        AssertValues(3f);
+    }
+
+    private sealed class MutableExpressionSource : XTMF2.BaseFunction<string>
+    {
+        public string Text = string.Empty;
+        public override string Invoke() => Text;
+    }
+
     private sealed class CountingScalarSource(float value) : ScalarBaseFunction
     {
         public int InvocationCount;

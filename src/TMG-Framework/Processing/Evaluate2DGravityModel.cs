@@ -17,6 +17,7 @@
     along with TMG-Framework for XTMF2.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+using System.Buffers;
 using TMG.Utilities;
 
 namespace TMG.Processing;
@@ -55,7 +56,7 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
     public IFunction<Balance>? BalanceFunction;
 
     private static void Apply(Matrix ret, Matrix friction, Vector production,
-        Vector attraction, Vector attractionStar, float[] columnTotals)
+        Vector attraction, Vector attractionStar, Memory<float> columnTotals)
     {
         var parallelOptions = new ParallelOptions() { MaxDegreeOfParallelism = Environment.ProcessorCount };
         Parallel.For(0, production.Count, parallelOptions, flatOrigin =>
@@ -90,16 +91,16 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
             {
                 columnTotal += ret.Data[flatOrigin * columnCount + flatDestination];
             }
-            columnTotals[flatDestination] = columnTotal;
+            columnTotals.Span[flatDestination] = columnTotal;
         });
     }
 
-    private bool CheckBalanced(Vector flatAttractions, Vector flatAttractionStar, float epsilon, float[] columnTotals)
+    private bool CheckBalanced(Vector flatAttractions, Vector flatAttractionStar, float epsilon, Span<float> columnTotals)
     {
-        VectorHelper.Divide(columnTotals.AsSpan(), flatAttractions.Data, columnTotals.AsSpan());
+        VectorHelper.Divide(columnTotals, flatAttractions.Data, columnTotals);
         VectorHelper.Multiply(flatAttractionStar.Data, flatAttractionStar.Data, columnTotals);
         VectorHelper.ReplaceIfNotFinite(flatAttractionStar.Data, 1.0f);
-        return VectorHelper.AreBoundedBy(columnTotals, 0, 1.0f, epsilon, columnTotals.Length);
+        return VectorHelper.AreBoundedBy(columnTotals, 1.0f, epsilon);
     }
 
     private int[] CreateGroupIndexes(Categories categories, CategoryMap? aggregationMap, out int groupCount)
@@ -238,21 +239,29 @@ public sealed class Evaluate2DGravityModel : BaseFunction<Matrix>
         var groupIndexes = CreateGroupIndexes(production.Categories, aggregationMap, out var groupCount);
         ApplyInputBalance(ref production, ref attraction, balance, groupIndexes, groupCount);
 
-        var attractionStar = new Vector(attraction);
+        using var attractionStar = new Vector(attraction, MemoryPool<float>.Shared);
         SetToOne(attractionStar);
-        var ret = new Matrix(friction);
-        float[] columnTotals = new float[attraction.Data.Length];
-        int iteration = 0;
-        bool balanced;
-        do
+        var ret = new Matrix(friction, MemoryPool<float>.Shared);
+        try
         {
-            Array.Clear(columnTotals, 0, columnTotals.Length);
-            Apply(ret, friction, production, attraction, attractionStar, columnTotals);
-            balanced = CheckBalanced(attraction, attractionStar, maxError, columnTotals);
-            iteration++;
-        } while (!balanced && iteration < maxIterations);
-        Console.WriteLine($"Iterations: {iteration}, Balanced: {balanced}");
-        return ret;
+            using var columnTotalsOwner = MemoryPool<float>.Shared.Rent(attraction.Data.Length);
+            var columnTotals = columnTotalsOwner.Memory[..attraction.Data.Length];
+            int iteration = 0;
+            bool balanced;
+            do
+            {
+                columnTotals.Span.Clear();
+                Apply(ret, friction, production, attraction, attractionStar, columnTotals);
+                balanced = CheckBalanced(attraction, attractionStar, maxError, columnTotals.Span);
+                iteration++;
+            } while (!balanced && iteration < maxIterations);
+            return ret;
+        }
+        catch
+        {
+            ret.Dispose();
+            throw;
+        }
     }
 
     private static void SetToOne(Vector attractionStar)

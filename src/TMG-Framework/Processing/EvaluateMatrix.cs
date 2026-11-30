@@ -31,8 +31,7 @@ public class EvaluateMatrix : BaseFunction<Matrix>
     [SubModule(Name = "Variables", Description = "The variables to use in our expression", Index = 1)]
     public IModule[] Variables = null!;
 
-    private string? PreviousExpressionString = null;
-    private Expression? PreviousExpression = null;
+    private readonly ExpressionCache _expressionCache = new();
 
     private IModule[] LoadVariables()
     {
@@ -99,21 +98,20 @@ public class EvaluateMatrix : BaseFunction<Matrix>
         return preloaded;
     }
 
+    /// <summary>
+    /// Computed results own pooled storage and must be disposed by the caller.
+    /// Expressions returning an input directly leave that input borrowed.
+    /// </summary>
     public override Matrix Invoke()
     {
         string? error = null;
         // compile and optimize the expression
-        var expressionString = Expression.Invoke();
-        if (PreviousExpression == null || expressionString != PreviousExpressionString)
+        if (!_expressionCache.TryGet(Expression.Invoke(), out var expression, ref error))
         {
-            PreviousExpressionString = expressionString;
-            if (!TMG.Frameworks.Data.Processing.AST.Compiler.Compile(expressionString, out var expression, ref error))
-            {
-                throw new XTMFRuntimeException(this, error);
-            }
-            PreviousExpression = expression;
+            throw new XTMFRuntimeException(this, error);
         }
-        var result = PreviousExpression.Evaluate(LoadVariables());
+        using var context = new EvaluationContext();
+        var result = expression.Evaluate(LoadVariables(), context);
         if (result.Error)
         {
             throw new XTMFRuntimeException(this, result.ErrorMessage);
@@ -121,6 +119,7 @@ public class EvaluateMatrix : BaseFunction<Matrix>
         // this easy case, the expression was of the correct type
         if (result.IsOdResult)
         {
+            context.Detach(result);
             return result.OdData;
         }
         // if the result ended up being a

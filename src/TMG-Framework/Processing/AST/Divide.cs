@@ -54,7 +54,7 @@ public sealed class Divide : BinaryExpression
         return true;
     }
 
-    public override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs)
+    internal override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs, EvaluationContext context)
     {
         // see if we have two values, in this case we can skip doing the matrix operation
         if (lhs.IsValue && rhs.IsValue)
@@ -66,14 +66,14 @@ public sealed class Divide : BinaryExpression
         {
             if (rhs.IsVectorResult)
             {
-                var retVector = rhs.Accumulator ? rhs.VectorData : new Vector(rhs.VectorData);
+                var retVector = rhs.Accumulator ? rhs.VectorData : context.RentVector(rhs.VectorData);
                 var flat = retVector.Data;
                 VectorHelper.Divide(flat, lhs.LiteralValue, rhs.VectorData.Data);
                 return new ComputationResult(retVector, true);
             }
             else
             {
-                var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                 VectorHelper.Divide(retMatrix.Data, lhs.LiteralValue, rhs.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }
@@ -82,7 +82,7 @@ public sealed class Divide : BinaryExpression
         {
             if (lhs.IsVectorResult)
             {
-                var retVector = lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData);
+                var retVector = lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData);
                 var flat = retVector.Data;
                 VectorHelper.Divide(flat, lhs.VectorData.Data, rhs.LiteralValue);
                 return new ComputationResult(retVector, true);
@@ -90,7 +90,7 @@ public sealed class Divide : BinaryExpression
             else
             {
                 // matrix / float
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                 VectorHelper.Divide(retMatrix.Data, lhs.OdData.Data, rhs.LiteralValue);
                 return new ComputationResult(retMatrix, true);
             }
@@ -101,13 +101,13 @@ public sealed class Divide : BinaryExpression
             {
                 if (lhs.IsVectorResult && rhs.IsVectorResult)
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : new Vector(lhs.VectorData));
+                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : context.RentVector(lhs.VectorData));
                     VectorHelper.Divide(retMatrix.Data, lhs.VectorData.Data, rhs.VectorData.Data);
                     return new ComputationResult(retMatrix, true, lhs.Direction);
                 }
                 else if (lhs.IsVectorResult)
                 {
-                    var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                    var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                     var flatLhs = lhs.VectorData.Data;
                     var rowSize = flatLhs.Length;
                     if (lhs.Direction == ComputationResult.VectorDirection.Vertical)
@@ -136,7 +136,7 @@ public sealed class Divide : BinaryExpression
                 }
                 else
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                    var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                     var flatRet = retMatrix.Data;
                     var flatLhs = lhs.OdData.Data;
                     var flatRhs = rhs.VectorData.Data;
@@ -168,7 +168,7 @@ public sealed class Divide : BinaryExpression
             }
             else
             {
-                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : new Matrix(lhs.OdData));
+                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : context.RentMatrix(lhs.OdData));
                 VectorHelper.Divide(retMatrix.Data, lhs.OdData.Data, rhs.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }

@@ -34,7 +34,7 @@ public sealed class FusedMultiplyAdd : Expression
         AddStart = addStart;
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
     {
         ComputationResult mulLhs = null!;
         ComputationResult mulRhs = null!;
@@ -43,55 +43,59 @@ public sealed class FusedMultiplyAdd : Expression
         {
             return new ComputationResult("Unable to evaluate FusedMultiplyAdd with null operands starting at position " + Start + "!");
         }
-        Parallel.Invoke(
-            () => mulLhs = MulLhs.Evaluate(dataSources),
-            () => mulRhs = MulRhs.Evaluate(dataSources),
-            () => add = Add.Evaluate(dataSources));
+        ComputationResult? result = null;
+        try
+        {
+            Parallel.Invoke(
+                () => mulLhs = MulLhs.Evaluate(dataSources, context),
+                () => mulRhs = MulRhs.Evaluate(dataSources, context),
+                () => add = Add.Evaluate(dataSources, context));
 
-        // mulLhs = MulLhs.Evaluate(dataSources);
-        // mulRhs = MulRhs.Evaluate(dataSources);
-        // add = Add.Evaluate(dataSources);
-
-        if (mulLhs.Error)
-        {
-            return mulLhs;
+            if (mulLhs.Error)
+            {
+                return mulLhs;
+            }
+            else if (mulRhs.Error)
+            {
+                return mulRhs;
+            }
+            else if (add.Error)
+            {
+                return add;
+            }
+            if (!ValidateSizes(mulLhs, mulRhs, Start, out var error))
+            {
+                return error;
+            }
+            if (!ValidateSizes(mulRhs, add, AddStart, out var error2))
+            {
+                return error2;
+            }
+            return result = Evaluate(mulLhs, mulRhs, add, context);
         }
-        else if (mulRhs.Error)
+        finally
         {
-            return mulRhs;
+            context.ReleaseOperands(result, [mulLhs, mulRhs, add]);
         }
-        else if (add.Error)
-        {
-            return add;
-        }
-        if (!ValidateSizes(mulLhs, mulRhs, Start, out var error))
-        {
-            return error;
-        }
-        if (!ValidateSizes(mulRhs, add, AddStart, out var error2))
-        {
-            return error2;
-        }
-        return Evaluate(mulLhs, mulRhs, add);
     }
 
-    private ComputationResult Evaluate(ComputationResult mulLhs, ComputationResult mulRhs, ComputationResult add)
+    private ComputationResult Evaluate(ComputationResult mulLhs, ComputationResult mulRhs, ComputationResult add, EvaluationContext context)
     {
         if (add.IsValue)
         {
-            return EvaluateAddIsValue(mulLhs, mulRhs, add);
+            return EvaluateAddIsValue(mulLhs, mulRhs, add, context);
         }
         else if (add.IsVectorResult)
         {
-            return EvaluateAddIsVector(mulLhs, mulRhs, add);
+            return EvaluateAddIsVector(mulLhs, mulRhs, add, context);
         }
         else
         {
-            return EvaluateAddIsMatrix(mulLhs, mulRhs, add);
+            return EvaluateAddIsMatrix(mulLhs, mulRhs, add, context);
         }
     }
 
-    private ComputationResult EvaluateAddIsValue(ComputationResult lhs, ComputationResult rhs, ComputationResult add)
+    private ComputationResult EvaluateAddIsValue(ComputationResult lhs, ComputationResult rhs, ComputationResult add, EvaluationContext context)
     {
         if (add.IsValue && lhs.IsValue && rhs.IsValue)
         {
@@ -102,14 +106,14 @@ public sealed class FusedMultiplyAdd : Expression
         {
             if (rhs.IsVectorResult)
             {
-                var retVector = rhs.Accumulator ? rhs.VectorData : new Vector(rhs.VectorData);
+                var retVector = rhs.Accumulator ? rhs.VectorData : context.RentVector(rhs.VectorData);
                 var flat = retVector.Data;
                 VectorHelper.FusedMultiplyAdd(flat, rhs.VectorData.Data, lhs.LiteralValue, add.LiteralValue);
                 return new ComputationResult(retVector, true);
             }
             else
             {
-                var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                 // inverted lhs, rhs since order does not matter
                 var flatRet = retMatrix.Data;
                 var flatLhs = lhs.LiteralValue;
@@ -124,15 +128,15 @@ public sealed class FusedMultiplyAdd : Expression
         {
             if (lhs.IsVectorResult)
             {
-                var retVector = lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData);
+                var retVector = lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData);
                 var flat = retVector.Data;
-                VectorHelper.FusedMultiplyAdd(flat, lhs.VectorData.Data, lhs.LiteralValue, add.LiteralValue);
+                VectorHelper.FusedMultiplyAdd(flat, lhs.VectorData.Data, rhs.LiteralValue, add.LiteralValue);
                 return new ComputationResult(retVector, true);
             }
             else
             {
                 // matrix / float
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                 VectorHelper.FusedMultiplyAdd(retMatrix.Data, lhs.OdData.Data, rhs.LiteralValue, add.LiteralValue);
                 return new ComputationResult(retMatrix, true);
             }
@@ -143,13 +147,13 @@ public sealed class FusedMultiplyAdd : Expression
             {
                 if (lhs.IsVectorResult && rhs.IsVectorResult)
                 {
-                    var retVector = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : new Vector(lhs.VectorData));
+                    var retVector = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : context.RentVector(lhs.VectorData));
                     VectorHelper.FusedMultiplyAdd(retVector.Data, lhs.VectorData.Data, rhs.VectorData.Data, add.LiteralValue);
                     return new ComputationResult(retVector, true, lhs.Direction);
                 }
                 else if (lhs.IsVectorResult)
                 {
-                    var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                    var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                     var flatLhs = lhs.VectorData.Data;
                     var rowSize = flatLhs.Length;
                     if (lhs.Direction == ComputationResult.VectorDirection.Vertical)
@@ -178,7 +182,7 @@ public sealed class FusedMultiplyAdd : Expression
                 }
                 else
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                    var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                     var flatRhs = rhs.VectorData.Data;
                     var rowSize = flatRhs.Length;
                     if (rhs.Direction == ComputationResult.VectorDirection.Vertical)
@@ -208,7 +212,7 @@ public sealed class FusedMultiplyAdd : Expression
             }
             else
             {
-                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : new Matrix(lhs.OdData));
+                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : context.RentMatrix(lhs.OdData));
                 var flatAdd = add.LiteralValue;
                 var rowSize = retMatrix.RowCategories.Count;
 
@@ -227,12 +231,12 @@ public sealed class FusedMultiplyAdd : Expression
         second = temp;
     }
 
-    private ComputationResult EvaluateAddIsVector(ComputationResult lhs, ComputationResult rhs, ComputationResult add)
+    private ComputationResult EvaluateAddIsVector(ComputationResult lhs, ComputationResult rhs, ComputationResult add, EvaluationContext context)
     {
         // Test the simple case of this really just being an add with a constant multiply
         if (lhs.IsValue && rhs.IsValue)
         {
-            var retVector = add.Accumulator ? add.VectorData : new Vector(add.VectorData);
+            var retVector = add.Accumulator ? add.VectorData : context.RentVector(add.VectorData);
             VectorHelper.Add(retVector.Data, add.VectorData.Data, lhs.LiteralValue * rhs.LiteralValue);
             return new ComputationResult(retVector, true, add.Direction);
         }
@@ -259,7 +263,7 @@ public sealed class FusedMultiplyAdd : Expression
             if (rhs.IsOdResult)
             {
                 var retMatrix = rhs.Accumulator ? rhs.OdData :
-                    (lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData));
+                    (lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData));
                 var rowSize = add.VectorData.Data.Length;
                 if (add.Direction == ComputationResult.VectorDirection.Vertical)
                 {
@@ -285,7 +289,7 @@ public sealed class FusedMultiplyAdd : Expression
             }
             else if (rhs.IsVectorResult)
             {
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                 var rowSize = add.VectorData.Data.Length;
                 if (rhs.Direction == ComputationResult.VectorDirection.Vertical)
                 {
@@ -334,7 +338,7 @@ public sealed class FusedMultiplyAdd : Expression
             else
             {
                 //RHS is a scalar
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                 var rowSize = add.VectorData.Data.Length;
                 if (add.Direction == ComputationResult.VectorDirection.Vertical)
                 {
@@ -370,7 +374,7 @@ public sealed class FusedMultiplyAdd : Expression
             {
                 var retVector = add.Accumulator ? add.VectorData :
                     (rhs.Accumulator ? rhs.VectorData :
-                    (lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData)));
+                    (lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData)));
                 VectorHelper.FusedMultiplyAdd(retVector.Data, lhs.VectorData.Data, rhs.VectorData.Data, add.VectorData.Data);
                 return new ComputationResult(retVector, true, add.Direction == lhs.Direction && add.Direction == rhs.Direction ? add.Direction : ComputationResult.VectorDirection.Unassigned);
             }
@@ -378,7 +382,7 @@ public sealed class FusedMultiplyAdd : Expression
             else
             {
                 var retVector = add.Accumulator ? add.VectorData :
-                    (lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData));
+                    (lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData));
                 VectorHelper.FusedMultiplyAdd(retVector.Data, lhs.VectorData.Data, rhs.LiteralValue,
                     add.VectorData.Data);
                 return new ComputationResult(retVector, true, add.Direction == lhs.Direction && add.Direction == rhs.Direction ? add.Direction : ComputationResult.VectorDirection.Unassigned);
@@ -386,7 +390,7 @@ public sealed class FusedMultiplyAdd : Expression
         }
     }
 
-    private ComputationResult EvaluateAddIsMatrix(ComputationResult lhs, ComputationResult rhs, ComputationResult add)
+    private ComputationResult EvaluateAddIsMatrix(ComputationResult lhs, ComputationResult rhs, ComputationResult add, EvaluationContext context)
     {
         if (lhs.IsVectorResult && lhs.Direction == ComputationResult.VectorDirection.Unassigned)
         {
@@ -412,7 +416,7 @@ public sealed class FusedMultiplyAdd : Expression
             {
                 var retMatrix = add.Accumulator ? add.OdData :
                     (lhs.Accumulator ? lhs.OdData :
-                    (rhs.Accumulator ? rhs.OdData : new Matrix(add.OdData)));
+                    (rhs.Accumulator ? rhs.OdData : context.RentMatrix(add.OdData)));
                 var flatRet = retMatrix.Data;
                 var flatLhs = lhs.OdData.Data;
                 var flatRhs = rhs.OdData.Data;
@@ -424,7 +428,7 @@ public sealed class FusedMultiplyAdd : Expression
             else if (rhs.IsVectorResult)
             {
                 var retMatrix = add.Accumulator ? add.OdData :
-                    (lhs.Accumulator ? lhs.OdData : new Matrix(add.OdData));
+                    (lhs.Accumulator ? lhs.OdData : context.RentMatrix(add.OdData));
                 var flatRet = retMatrix.Data;
                 var flatLhs = lhs.OdData.Data;
                 var flatRhs = rhs.VectorData.Data;
@@ -456,15 +460,15 @@ public sealed class FusedMultiplyAdd : Expression
             {
                 //RHS is scalar
                 var retMatrix = add.Accumulator ? add.OdData :
-                    (lhs.Accumulator ? lhs.OdData : new Matrix(add.OdData));
+                    (lhs.Accumulator ? lhs.OdData : context.RentMatrix(add.OdData));
                 VectorHelper.FusedMultiplyAdd(retMatrix.Data, lhs.OdData.Data, rhs.LiteralValue, add.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }
         }
         else if (lhs.IsVectorResult)
         {
-            var retMatrix = add.Accumulator ? add.OdData : new Matrix(add.OdData);
-            var tempVector = lhs.Accumulator ? lhs.VectorData : (rhs.IsVectorResult && rhs.Accumulator ? rhs.VectorData : new Vector(lhs.VectorData));
+            var retMatrix = add.Accumulator ? add.OdData : context.RentMatrix(add.OdData);
+            var tempVector = lhs.Accumulator ? lhs.VectorData : (rhs.IsVectorResult && rhs.Accumulator ? rhs.VectorData : context.RentVector(lhs.VectorData));
             var flatRet = retMatrix.Data;
             var flatAdd = add.OdData.Data;
             var rowSize = tempVector.Data.Length;
@@ -503,12 +507,16 @@ public sealed class FusedMultiplyAdd : Expression
                     VectorHelper.Add(retRow, flatTemp, addRow);
                 });
             }
+            if (!ReferenceEquals(tempVector, lhs.VectorData) && !ReferenceEquals(tempVector, rhs.VectorData))
+            {
+                context.ReleaseScratch(tempVector);
+            }
             return new ComputationResult(retMatrix, true);
         }
         else
         {
             // in this case LHS is a scalar, and therefore RHS is also a scalar
-            var retMatrix = add.Accumulator ? add.OdData : new Matrix(add.OdData);
+            var retMatrix = add.Accumulator ? add.OdData : context.RentMatrix(add.OdData);
             VectorHelper.Add(retMatrix.Data, add.OdData.Data, lhs.LiteralValue * rhs.LiteralValue);
             return new ComputationResult(retMatrix, true);
         }

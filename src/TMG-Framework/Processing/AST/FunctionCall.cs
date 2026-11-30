@@ -188,17 +188,30 @@ public sealed class FunctionCall : Value
         }
     }
 
-    public override ComputationResult Evaluate(IModule[] dataSources)
+    internal override ComputationResult Evaluate(IModule[] dataSources, EvaluationContext context)
+    {
+        var values = new ComputationResult[_parameters.Length];
+        ComputationResult? result = null;
+        try
+        {
+            return result = EvaluateFunction(dataSources, values, context);
+        }
+        finally
+        {
+            context.ReleaseOperands(result, values);
+        }
+    }
+
+    private ComputationResult EvaluateFunction(IModule[] dataSources, ComputationResult[] values, EvaluationContext context)
     {
         // first evaluate the parameters
-        var values = new ComputationResult[_parameters.Length];
         switch (_parameters.Length)
         {
             case 0:
                 break;
             case 1:
                 {
-                    values[0] = _parameters[0].Evaluate(dataSources);
+                    values[0] = _parameters[0].Evaluate(dataSources, context);
                     if (values[0].Error)
                     {
                         return values[0];
@@ -209,7 +222,7 @@ public sealed class FunctionCall : Value
                 {
                     System.Threading.Tasks.Parallel.For(0, values.Length, (int i) =>
                     {
-                        values[i] = _parameters[i].Evaluate(dataSources);
+                        values[i] = _parameters[i].Evaluate(dataSources, context);
                     });
                     for (int i = 0; i < values.Length; i++)
                     {
@@ -268,7 +281,7 @@ public sealed class FunctionCall : Value
                     }
                     if (values[0].IsOdResult)
                     {
-                        return TransposeOd(values[0]);
+                        return TransposeOd(values[0], context);
                     }
                     return new ComputationResult("Unsupported data type for Transpose at position " + Start + ".");
                 }
@@ -281,7 +294,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("SumRows was executed with a parameter that was not a matrix!");
                 }
-                return SumRows(values[0]);
+                return SumRows(values[0], context);
             case FunctionType.SumColumns:
                 if (values.Length != 1)
                 {
@@ -291,7 +304,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("SumColumns was executed with a parameter that was not a matrix!");
                 }
-                return SumColumns(values[0]);
+                return SumColumns(values[0], context);
             case FunctionType.AvgRows:
                 if (values.Length != 1)
                 {
@@ -301,7 +314,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("AvgRows was executed with a parameter that was not a matrix!");
                 }
-                return AvgRows(values[0]);
+                return AvgRows(values[0], context);
             case FunctionType.AvgColumns:
                 if (values.Length != 1)
                 {
@@ -311,7 +324,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("AvgColumns was executed with a parameter that was not a matrix!");
                 }
-                return AvgColumns(values[0]);
+                return AvgColumns(values[0], context);
             case FunctionType.Sum:
                 if (values.Length != 1)
                 {
@@ -321,13 +334,13 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("Sum was executed with a parameter that was already a scalar value!");
                 }
-                return Sum(values[0]);
+                return Sum(values[0], context);
             case FunctionType.Abs:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("Abs was executed with the wrong number of parameters!");
                 }
-                return Abs(values[0]);
+                return Abs(values[0], context);
             case FunctionType.Avg:
                 if (values.Length != 1)
                 {
@@ -337,7 +350,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("Avg was executed with a parameter that was already a scalar value!");
                 }
-                return Avg(values[0]);
+                return Avg(values[0], context);
             case FunctionType.E:
                 return new ComputationResult((float)Math.E);
             case FunctionType.Pi:
@@ -351,7 +364,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("Length can not be applied to a scalar!");
                 }
-                return Length(values[0]);
+                return Length(values[0], context);
             case FunctionType.LengthColumns:
                 if (values.Length != 1)
                 {
@@ -361,7 +374,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("LengthColumns must be applied to a Matrix!");
                 }
-                return LengthColumns(values[0]);
+                return LengthColumns(values[0], context);
             case FunctionType.LengthRows:
                 if (values.Length != 1)
                 {
@@ -371,7 +384,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("LengthRows must be applied to a Matrix!");
                 }
-                return LengthRows(values[0]);
+                return LengthRows(values[0], context);
             case FunctionType.ZeroMatrix:
                 if (values.Length != 1)
                 {
@@ -381,7 +394,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("ZeroMatrix must be applied to a vector, or a matrix!");
                 }
-                return ZeroMatrix(values);
+                return ZeroMatrix(values, context);
             case FunctionType.Matrix:
                 if (values.Length != 1)
                 {
@@ -391,7 +404,7 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("Matrix must be applied to a vector!");
                 }
-                return Matrix(values[0]);
+                return Matrix(values[0], context);
             case FunctionType.IdentityMatrix:
                 if (values.Length != 1)
                 {
@@ -401,67 +414,67 @@ public sealed class FunctionCall : Value
                 {
                     return new ComputationResult("IdentityMatrix must be applied to a vector, or a matrix!");
                 }
-                return IdentityMatrix(values[0]);
+                return IdentityMatrix(values[0], context);
             case FunctionType.Log:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("Log must be executed with one parameter!");
                 }
-                return Log(values);
+                return Log(values, context);
             case FunctionType.Sqrt:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("Sqrt must be executed with one parameter!");
                 }
-                return Sqrt(values);
+                return Sqrt(values, context);
             case FunctionType.If:
                 if (values.Length != 3)
                 {
                     return new ComputationResult("If requires at 3 parameters (condition, valueIfTrue, valueIfFalse)!");
                 }
-                return ComputeIf(values);
+                return ComputeIf(values, context);
             case FunctionType.IfNaN:
                 if (values.Length != 2)
                 {
                     return new ComputationResult("IfNaN requires 2 parameters (original,replacement)!");
                 }
-                return ComputeIfNaN(values);
+                return ComputeIfNaN(values, context);
             case FunctionType.Normalize:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("Normalize requires 1 parameter, a matrix to be normalized.");
                 }
-                return ComputeNormalize(values);
+                return ComputeNormalize(values, context);
             case FunctionType.NormalizeColumns:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("NormalizeColumns requires 1 parameter, a matrix to be normalized.");
                 }
-                return ComputeNormalizeColumns(values);
+                return ComputeNormalizeColumns(values, context);
             case FunctionType.NormalizeRows:
                 if (values.Length != 1)
                 {
                     return new ComputationResult("NormalizeRows requires 1 parameter, a matrix to be normalized.");
                 }
-                return ComputeNormalizeRows(values);
+                return ComputeNormalizeRows(values, context);
             case FunctionType.Max:
                 if (values.Length is < 1 or > 2)
                 {
                     return new ComputationResult("Max requires 1 or 2 parameters!");
                 }
-                return ComputeMinMax(values, true);
+                return ComputeMinMax(values, true, context);
             case FunctionType.Min:
                 if (values.Length is < 1 or > 2)
                 {
                     return new ComputationResult("Min requires 1 or 2 parameters!");
                 }
-                return ComputeMinMax(values, false);
+                return ComputeMinMax(values, false, context);
 
         }
         return new ComputationResult("An undefined function was executed!");
     }
 
-    private ComputationResult ComputeMinMax(ComputationResult[] values, bool maximum)
+    private ComputationResult ComputeMinMax(ComputationResult[] values, bool maximum, EvaluationContext context)
     {
         var functionName = maximum ? "Max" : "Min";
         if (values.Length == 1)
@@ -497,7 +510,7 @@ public sealed class FunctionCall : Value
                 return new ComputationResult($"{functionName} requires vectors of the same length.");
             }
 
-            var outputVector = left.Accumulator ? left.VectorData : new Vector(left.VectorData);
+            var outputVector = left.Accumulator ? left.VectorData : context.RentVector(left.VectorData);
             var output = outputVector.Data;
             var leftData = left.VectorData.Data;
             var rightData = right.VectorData.Data;
@@ -520,7 +533,7 @@ public sealed class FunctionCall : Value
                 return new ComputationResult($"{functionName} requires matrices of the same dimensions.");
             }
 
-            var outputMatrix = left.Accumulator ? left.OdData : new Matrix(left.OdData);
+            var outputMatrix = left.Accumulator ? left.OdData : context.RentMatrix(left.OdData);
             var output = outputMatrix.Data;
             var leftData = left.OdData.Data;
             var rightData = right.OdData.Data;
@@ -539,7 +552,7 @@ public sealed class FunctionCall : Value
         {
             var vector = left.IsVectorResult ? left : right;
             var scalar = left.IsValue ? left.LiteralValue : right.LiteralValue;
-            var outputVector = vector.Accumulator ? vector.VectorData : new Vector(vector.VectorData);
+            var outputVector = vector.Accumulator ? vector.VectorData : context.RentVector(vector.VectorData);
             var output = outputVector.Data;
             var source = vector.VectorData.Data;
             if (maximum)
@@ -557,7 +570,7 @@ public sealed class FunctionCall : Value
         {
             var matrix = left.IsOdResult ? left : right;
             var scalar = left.IsValue ? left.LiteralValue : right.LiteralValue;
-            var outputMatrix = matrix.Accumulator ? matrix.OdData : new Matrix(matrix.OdData);
+            var outputMatrix = matrix.Accumulator ? matrix.OdData : context.RentMatrix(matrix.OdData);
             var output = outputMatrix.Data;
             var source = matrix.OdData.Data;
             if (maximum)
@@ -589,7 +602,7 @@ public sealed class FunctionCall : Value
             return new ComputationResult($"{functionName} requires the vector length to match the matrix dimension for its orientation.");
         }
 
-        var resultMatrix = matrixValue.Accumulator ? matrixData : new Matrix(matrixData);
+        var resultMatrix = matrixValue.Accumulator ? matrixData : context.RentMatrix(matrixData);
         var columnCount = matrixData.NumberOfColumns;
         for (int row = 0; row < matrixData.NumberOfRows; row++)
         {
@@ -618,7 +631,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult(resultMatrix, true);
     }
 
-    private ComputationResult ComputeNormalizeColumns(ComputationResult[] values)
+    private ComputationResult ComputeNormalizeColumns(ComputationResult[] values, EvaluationContext context)
     {
         var toNormalize = values[0];
         if (toNormalize.IsValue)
@@ -629,30 +642,38 @@ public sealed class FunctionCall : Value
         {
             return new ComputationResult($"{Start + 1}:Normalize requires its parameter to be of type Matrix, not a vector.");
         }
-        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : new Matrix(toNormalize.OdData);
+        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : context.RentMatrix(toNormalize.OdData);
         var readFrom = toNormalize.OdData;
         var rowLength = readFrom.RowCategories.Count;
         // This could be executed in parallel if proved to be more efficient
-        var columnTotals = new float[readFrom.ColumnCategories.Count];
-        var columnSpan = columnTotals.AsSpan();
-        for (int i = 0; i < rowLength; i++)
+        var columnTotals = context.RentVector(readFrom.ColumnCategories);
+        try
         {
-            var readRow = readFrom.GetRow(i);
-            VectorHelper.Add(columnSpan, 0, columnSpan, 0, readRow, 0, readRow.Length);
-        }
-        System.Threading.Tasks.Parallel.For(0, rowLength, (int i) =>
-        {
-            var writeRow = writeTo.GetRow(i);
-            var readRow = readFrom.GetRow(i);
-            for (int j = 0; j < writeRow.Length; j++)
+            var columnSpan = columnTotals.Data;
+            for (int i = 0; i < rowLength; i++)
             {
-                writeRow[j] = columnTotals[j] != 0f ? readRow[j] / columnTotals[j] : 0f;
+                var readRow = readFrom.GetRow(i);
+                VectorHelper.Add(columnSpan, 0, columnSpan, 0, readRow, 0, readRow.Length);
             }
-        });
+            System.Threading.Tasks.Parallel.For(0, rowLength, (int i) =>
+            {
+                var writeRow = writeTo.GetRow(i);
+                var readRow = readFrom.GetRow(i);
+                var totals = columnTotals.Data;
+                for (int j = 0; j < writeRow.Length; j++)
+                {
+                    writeRow[j] = totals[j] != 0f ? readRow[j] / totals[j] : 0f;
+                }
+            });
+        }
+        finally
+        {
+            context.ReleaseScratch(columnTotals);
+        }
         return new ComputationResult(writeTo, true);
     }
 
-    private ComputationResult ComputeNormalizeRows(ComputationResult[] values)
+    private ComputationResult ComputeNormalizeRows(ComputationResult[] values, EvaluationContext context)
     {
         var toNormalize = values[0];
         if (toNormalize.IsValue)
@@ -664,7 +685,7 @@ public sealed class FunctionCall : Value
             return new ComputationResult($"{Start + 1}:Normalize requires its parameter to be of type Matrix, not a vector.");
         }
         var rowLength = toNormalize.OdData.RowCategories.Count;
-        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : new Matrix(toNormalize.OdData);
+        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : context.RentMatrix(toNormalize.OdData);
         var readFrom = toNormalize.OdData;
         System.Threading.Tasks.Parallel.For(0, rowLength, (int i) =>
         {
@@ -684,7 +705,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult(writeTo, true);
     }
 
-    private ComputationResult ComputeNormalize(ComputationResult[] values)
+    private ComputationResult ComputeNormalize(ComputationResult[] values, EvaluationContext context)
     {
         var toNormalize = values[0];
         if (toNormalize.IsValue)
@@ -695,7 +716,7 @@ public sealed class FunctionCall : Value
         {
             return new ComputationResult($"{Start + 1}:Normalize requires its parameter to be of type Matrix, not a vector.");
         }
-        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : new Matrix(toNormalize.OdData);
+        var writeTo = toNormalize.Accumulator ? toNormalize.OdData : context.RentMatrix(toNormalize.OdData);
         var flatWrite = writeTo.Data;
         var flatRead = toNormalize.OdData.Data;
         // sum the whole matrix in parallel using SIMD for each array
@@ -715,7 +736,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult(writeTo, true);
     }
 
-    private ComputationResult ComputeIfNaN(ComputationResult[] values)
+    private ComputationResult ComputeIfNaN(ComputationResult[] values, EvaluationContext context)
     {
         var condition = values[0];
         var replacement = values[1];
@@ -726,13 +747,13 @@ public sealed class FunctionCall : Value
         }
         else if (condition.IsVectorResult && replacement.IsVectorResult)
         {
-            var saveTo = values[0].Accumulator ? values[0].VectorData : new Vector(values[0].VectorData);
+            var saveTo = values[0].Accumulator ? values[0].VectorData : context.RentVector(values[0].VectorData);
             VectorHelper.ReplaceIfNaN(saveTo.Data, condition.VectorData.Data, replacement.VectorData.Data);
             return new ComputationResult(saveTo, true, condition.Direction);
         }
         else if (condition.IsOdResult && replacement.IsOdResult)
         {
-            var saveTo = values[0].Accumulator ? values[0].OdData : new Matrix(values[0].OdData);
+            var saveTo = values[0].Accumulator ? values[0].OdData : context.RentMatrix(values[0].OdData);
             int rows = values[0].OdData.RowCategories.Count;
             var flatSave = saveTo.Data;
             var flatCond = condition.OdData.Data;
@@ -743,7 +764,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult($"{Start + 1}:The Condition and Replacement case of an IfNaN expression must be of the same dimensionality.");
     }
 
-    private ComputationResult ComputeIf(ComputationResult[] values)
+    private ComputationResult ComputeIf(ComputationResult[] values, EvaluationContext context)
     {
         var condition = values[0];
         var ifTrue = values[1];
@@ -763,7 +784,7 @@ public sealed class FunctionCall : Value
         {
             if (ifTrue.IsValue)
             {
-                var saveTo = values[0].Accumulator ? values[0].VectorData : new Vector(values[0].VectorData);
+                var saveTo = values[0].Accumulator ? values[0].VectorData : context.RentVector(values[0].VectorData);
                 var result = saveTo.Data;
                 var cond = condition.VectorData.Data;
                 var t = ifTrue.LiteralValue;
@@ -776,7 +797,7 @@ public sealed class FunctionCall : Value
             }
             else if (ifTrue.IsVectorResult)
             {
-                var saveTo = values[0].Accumulator ? values[0].VectorData : new Vector(values[0].VectorData);
+                var saveTo = values[0].Accumulator ? values[0].VectorData : context.RentVector(values[0].VectorData);
                 var result = saveTo.Data;
                 var cond = condition.VectorData.Data;
                 var t = ifTrue.VectorData.Data;
@@ -795,7 +816,7 @@ public sealed class FunctionCall : Value
                         return new ComputationResult($"{Start + 1}:The directionality of the condition vector is required when working with a matrix values.");
                     case ComputationResult.VectorDirection.Vertical:
                         {
-                            var saveTo = values[1].Accumulator ? values[1].OdData : new Matrix(values[1].OdData);
+                            var saveTo = values[1].Accumulator ? values[1].OdData : context.RentMatrix(values[1].OdData);
                             var result = saveTo.Data;
                             var cond = condition.VectorData.Data;
                             var t = ifTrue.OdData.Data;
@@ -810,7 +831,7 @@ public sealed class FunctionCall : Value
                         }
                     case ComputationResult.VectorDirection.Horizontal:
                         {
-                            var saveTo = values[1].Accumulator ? values[1].OdData : new Matrix(values[1].OdData);
+                            var saveTo = values[1].Accumulator ? values[1].OdData : context.RentMatrix(values[1].OdData);
                             var result = saveTo.Data;
                             var cond = condition.VectorData.Data;
                             var t = ifTrue.OdData.Data;
@@ -834,7 +855,7 @@ public sealed class FunctionCall : Value
             {
                 return new ComputationResult($"{Start + 1}:The True and False cases must be a Matrix when the condition is a matrix.");
             }
-            var saveTo = values[0].Accumulator ? values[0].OdData : new Matrix(values[0].OdData);
+            var saveTo = values[0].Accumulator ? values[0].OdData : context.RentMatrix(values[0].OdData);
             // this will never have a remainder
             System.Threading.Tasks.Parallel.For(0, condition.OdData.NumberOfRows, (int row) =>
             {
@@ -856,7 +877,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult($"{Start + 1}:This combination of parameter types has not been implemented for if!");
     }
 
-    private ComputationResult Log(ComputationResult[] values)
+    private ComputationResult Log(ComputationResult[] values, EvaluationContext context)
     {
         if (values[0].IsValue)
         {
@@ -864,7 +885,7 @@ public sealed class FunctionCall : Value
         }
         else if (values[0].IsVectorResult)
         {
-            var saveTo = values[0].Accumulator ? values[0].VectorData : new Vector(values[0].VectorData);
+            var saveTo = values[0].Accumulator ? values[0].VectorData : context.RentVector(values[0].VectorData);
             var flat = saveTo.Data;
             var source = values[0].VectorData.Data;
             VectorHelper.Log(flat, source);
@@ -872,7 +893,7 @@ public sealed class FunctionCall : Value
         }
         else
         {
-            var saveTo = values[0].Accumulator ? values[0].OdData : new Matrix(values[0].OdData);
+            var saveTo = values[0].Accumulator ? values[0].OdData : context.RentMatrix(values[0].OdData);
             var flat = saveTo.Data;
             var source = values[0].OdData.Data;
             VectorHelper.Log(flat, source);
@@ -880,7 +901,7 @@ public sealed class FunctionCall : Value
         }
     }
 
-    private ComputationResult Sqrt(ComputationResult[] values)
+    private ComputationResult Sqrt(ComputationResult[] values, EvaluationContext context)
     {
         if (values[0].IsValue)
         {
@@ -888,7 +909,7 @@ public sealed class FunctionCall : Value
         }
         else if (values[0].IsVectorResult)
         {
-            var saveTo = values[0].Accumulator ? values[0].VectorData : new Vector(values[0].VectorData);
+            var saveTo = values[0].Accumulator ? values[0].VectorData : context.RentVector(values[0].VectorData);
             var source = values[0].VectorData.Data;
             var flat = saveTo.Data;
             // x^0.5 is sqrt
@@ -897,7 +918,7 @@ public sealed class FunctionCall : Value
         }
         else
         {
-            var saveTo = values[0].Accumulator ? values[0].OdData : new Matrix(values[0].OdData);
+            var saveTo = values[0].Accumulator ? values[0].OdData : context.RentMatrix(values[0].OdData);
             var source = values[0].OdData.Data;
             var flat = saveTo.Data;
             // x^0.5 is sqrt
@@ -906,18 +927,18 @@ public sealed class FunctionCall : Value
         }
     }
 
-    private ComputationResult IdentityMatrix(ComputationResult computationResult)
+    private ComputationResult IdentityMatrix(ComputationResult computationResult, EvaluationContext context)
     {
         Matrix ret;
         if (computationResult.IsVectorResult)
         {
             var vector = computationResult.VectorData;
-            ret = new Matrix(vector);
+            ret = context.RentMatrix(vector);
         }
         else
         {
             var matrix = computationResult.OdData;
-            ret = new Matrix(matrix);
+            ret = context.RentMatrix(matrix);
         }
         var step = ret.RowCategories.Count + 1;
         var flatRet = ret.Data;
@@ -928,10 +949,10 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true);
     }
 
-    private ComputationResult Matrix(ComputationResult computationResult)
+    private ComputationResult Matrix(ComputationResult computationResult, EvaluationContext context)
     {
         var vectorData = computationResult.VectorData;
-        var newMatrix = new Matrix(vectorData);
+        var newMatrix = context.RentMatrix(vectorData);
         var rowSize = newMatrix.RowCategories.Count;
         var flatVector = vectorData.Data;
         var flatMatrix = newMatrix.Data;
@@ -957,19 +978,19 @@ public sealed class FunctionCall : Value
         return new ComputationResult(newMatrix, true);
     }
 
-    private ComputationResult ZeroMatrix(ComputationResult[] values)
+    private ComputationResult ZeroMatrix(ComputationResult[] values, EvaluationContext context)
     {
         if (values[0].VectorData != null)
         {
-            return new ComputationResult(new Matrix(values[0].VectorData), true);
+            return new ComputationResult(context.RentMatrix(values[0].VectorData), true);
         }
         else
         {
-            return new ComputationResult(new Matrix(values[0].OdData), true);
+            return new ComputationResult(context.RentMatrix(values[0].OdData), true);
         }
     }
 
-    private ComputationResult Avg(ComputationResult computationResult)
+    private ComputationResult Avg(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsVectorResult)
         {
@@ -983,7 +1004,7 @@ public sealed class FunctionCall : Value
         }
     }
 
-    private ComputationResult Abs(ComputationResult computationResult)
+    private ComputationResult Abs(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsValue)
         {
@@ -991,21 +1012,21 @@ public sealed class FunctionCall : Value
         }
         else if (computationResult.IsVectorResult)
         {
-            var retVector = computationResult.Accumulator ? computationResult.VectorData : new Vector(computationResult.VectorData);
+            var retVector = computationResult.Accumulator ? computationResult.VectorData : context.RentVector(computationResult.VectorData);
             var flat = retVector.Data;
             VectorHelper.Abs(flat, computationResult.VectorData.Data);
             return new ComputationResult(retVector, true);
         }
         else
         {
-            var retMatrix = computationResult.Accumulator ? computationResult.OdData : new Matrix(computationResult.OdData);
+            var retMatrix = computationResult.Accumulator ? computationResult.OdData : context.RentMatrix(computationResult.OdData);
             var flat = retMatrix.Data;
             VectorHelper.Abs(flat, computationResult.OdData.Data);
             return new ComputationResult(retMatrix, true);
         }
     }
 
-    private ComputationResult Sum(ComputationResult computationResult)
+    private ComputationResult Sum(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsVectorResult)
         {
@@ -1020,9 +1041,9 @@ public sealed class FunctionCall : Value
         return new ComputationResult("Unknown data type to sum!");
     }
 
-    private ComputationResult TransposeOd(ComputationResult computationResult)
+    private ComputationResult TransposeOd(ComputationResult computationResult, EvaluationContext context)
     {
-        var ret = computationResult.Accumulator ? computationResult.OdData : new Matrix(computationResult.OdData);
+        var ret = computationResult.Accumulator ? computationResult.OdData : context.RentMatrix(computationResult.OdData);
         var flatRet = ret.Data;
         var flatOrigin = computationResult.OdData.Data;
         var rowLength = ret.RowCategories.Count;
@@ -1046,9 +1067,9 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true);
     }
 
-    private ComputationResult SumColumns(ComputationResult computationResult)
+    private ComputationResult SumColumns(ComputationResult computationResult, EvaluationContext context)
     {
-        var ret = new Vector(computationResult.OdData.RowCategories);
+        var ret = context.RentVector(computationResult.OdData.RowCategories);
         var flatRet = ret.Data;
         var flatData = computationResult.OdData.Data;
         var rowSize = ret.Categories.Count;
@@ -1059,9 +1080,9 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true, ComputationResult.VectorDirection.Horizontal);
     }
 
-    private ComputationResult SumRows(ComputationResult computationResult)
+    private ComputationResult SumRows(ComputationResult computationResult, EvaluationContext context)
     {
-        var ret = new Vector(computationResult.OdData.RowCategories);
+        var ret = context.RentVector(computationResult.OdData.RowCategories);
         var flatRet = ret.Data;
         var flatData = computationResult.OdData;
         var rowSize = ret.Categories.Count;
@@ -1072,10 +1093,10 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true, ComputationResult.VectorDirection.Vertical);
     }
 
-    private ComputationResult AvgColumns(ComputationResult computationResult)
+    private ComputationResult AvgColumns(ComputationResult computationResult, EvaluationContext context)
     {
         var data = computationResult.OdData;
-        var ret = new Vector(data.RowCategories);
+        var ret = context.RentVector(data.RowCategories);
         var flatRet = ret.Data;
         var flatData = data.Data;
         var rowSize = ret.Categories.Count;
@@ -1087,10 +1108,10 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true, ComputationResult.VectorDirection.Horizontal);
     }
 
-    private ComputationResult AvgRows(ComputationResult computationResult)
+    private ComputationResult AvgRows(ComputationResult computationResult, EvaluationContext context)
     {
         var data = computationResult.OdData;
-        var ret = new Vector(data.RowCategories);
+        var ret = context.RentVector(data.RowCategories);
         var flatRet = ret.Data;
         var rowSize = ret.Categories.Count;
         for (int i = 0; i < flatRet.Length; i++)
@@ -1101,7 +1122,7 @@ public sealed class FunctionCall : Value
         return new ComputationResult(ret, true, ComputationResult.VectorDirection.Vertical);
     }
 
-    private ComputationResult Length(ComputationResult computationResult)
+    private ComputationResult Length(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsOdResult)
         {
@@ -1114,12 +1135,12 @@ public sealed class FunctionCall : Value
         return new ComputationResult("An unknown data type was processed through Length!");
     }
 
-    private ComputationResult LengthRows(ComputationResult computationResult)
+    private ComputationResult LengthRows(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsOdResult)
         {
             var data = computationResult.OdData;
-            var ret = new Vector(data.RowCategories);
+            var ret = context.RentVector(data.RowCategories);
             var flatRet = ret.Data;
             var flatData = data.Data;
             VectorHelper.Set(flatData, flatRet.Length);
@@ -1128,12 +1149,12 @@ public sealed class FunctionCall : Value
         return new ComputationResult("An unknown data type was processed through LengthRows!");
     }
 
-    private ComputationResult LengthColumns(ComputationResult computationResult)
+    private ComputationResult LengthColumns(ComputationResult computationResult, EvaluationContext context)
     {
         if (computationResult.IsOdResult)
         {
             var data = computationResult.OdData;
-            var ret = new Vector(data.RowCategories);
+            var ret = context.RentVector(data.RowCategories);
             var flatRet = ret.Data;
             var flatData = data.Data;
             VectorHelper.Set(flatData, flatRet.Length);
