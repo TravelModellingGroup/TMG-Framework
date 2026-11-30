@@ -59,6 +59,51 @@ public class TestSaveMatrixAsCSV
     }
 
     [TestMethod]
+    public void SaveMatrixAsCSVMatrixPreservesCellValues()
+    {
+        var categories = MapHelper.LoadMap(2);
+        var matrix = new Matrix(categories, categories);
+        matrix.Data[0] = 1.0f;
+        matrix.Data[1] = 2.0f;
+        matrix.Data[2] = 3.0f;
+        matrix.Data[3] = 4.0f;
+        var fileName = Path.GetTempFileName();
+
+        try
+        {
+            var module = new SaveMatrixAsCSV()
+            {
+                Matrix = Helper.CreateParameter(matrix),
+                FirstIndexHeader = Helper.CreateParameter("First"),
+                SecondIndexHeader = Helper.CreateParameter("Second"),
+                DataIndexHeader = Helper.CreateParameter("Data"),
+                ThirdNormalized = Helper.CreateParameter(false),
+                Compressed = Helper.CreateParameter(false)
+            };
+            using (var writeStream = Helper.CreateWriteStreamFromFile(fileName))
+            {
+                module.WriteTo = Helper.CreateParameter(writeStream);
+                module.Invoke();
+            }
+
+            using var readStream = Helper.CreateReadStreamFromFile(fileName);
+            var loadedMatrix = new TMG.Loading.LoadMatrixFromCSVMatrix()
+            {
+                Input = Helper.CreateParameter(readStream),
+                RowCategories = Helper.CreateParameter(categories),
+                ColumnCategories = Helper.CreateParameter(categories),
+                Compressed = Helper.CreateParameter(false)
+            }.Invoke();
+            string? error = null;
+            Assert.IsTrue(MatrixHelper.Compare(matrix, loadedMatrix, ref error), error);
+        }
+        finally
+        {
+            File.Delete(fileName);
+        }
+    }
+
+    [TestMethod]
     public void SaveMatrixAsCSVAsMatrixAndLoad()
     {
         SaveMatrixAsCSV module = new SaveMatrixAsCSV()

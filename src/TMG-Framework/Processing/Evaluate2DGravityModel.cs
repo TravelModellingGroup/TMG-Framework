@@ -18,6 +18,7 @@
 */
 
 using System.Buffers;
+using System.Linq;
 using TMG.Utilities;
 
 namespace TMG.Processing;

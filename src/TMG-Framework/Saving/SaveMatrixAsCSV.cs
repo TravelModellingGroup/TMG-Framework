@@ -96,6 +96,7 @@ public class SaveMatrixAsCSV : BaseAction
             {
                 writer.Write(',');
                 writer.Write(data[pos]);
+                pos++;
             }
             writer.WriteLine();
         }
