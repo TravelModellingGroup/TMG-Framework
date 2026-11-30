@@ -24,6 +24,7 @@ namespace TMG;
 
 /// <summary>
 /// Represents a single dimension floating point data storage with a given shape.
+/// Constructors initialize all elements to zero, including when using pooled storage.
 /// </summary>
 public sealed class Vector : IDisposable
 {
@@ -48,6 +49,7 @@ public sealed class Vector : IDisposable
         Thread.MemoryBarrier();
         _allocator?.Dispose();
         _allocator = null;
+        GC.SuppressFinalize(this);
     }
 
     ~Vector()
@@ -79,7 +81,11 @@ public sealed class Vector : IDisposable
         }
         Categories = categories;
         _allocator = allocator?.Rent(Categories.Count);
-        _backingMemory = _allocator?.Memory ?? new float[Categories.Count];
+        _backingMemory = _allocator?.Memory[..Categories.Count] ?? new float[Categories.Count];
+        if (allocator is not null)
+        {
+            Data.Clear();
+        }
     }
 
     /// <summary>
@@ -102,7 +108,11 @@ public sealed class Vector : IDisposable
         }
         Categories = vector.Categories;
         _allocator = allocator?.Rent(Categories.Count);
-        _backingMemory = _allocator?.Memory ?? new float[Categories.Count];
+        _backingMemory = _allocator?.Memory[..Categories.Count] ?? new float[Categories.Count];
+        if (allocator is not null)
+        {
+            Data.Clear();
+        }
     }
 
     public float this[CategoryIndex sparseIndex]

@@ -31,24 +31,87 @@ public class EvaluateMatrix : BaseFunction<Matrix>
     [SubModule(Name = "Variables", Description = "The variables to use in our expression", Index = 1)]
     public IModule[] Variables = null!;
 
-    private string? PreviousExpressionString = null;
-    private Expression? PreviousExpression = null;
+    private readonly ExpressionCache _expressionCache = new();
 
+    private IModule[] LoadVariables()
+    {
+        var matrices = new List<(int Index, IFunction<Matrix> Source)>();
+        var vectors = new List<(int Index, IFunction<Vector> Source)>();
+        var scalars = new List<(int Index, IFunction<float> Source)>();
+        var categories = new List<(int Index, IFunction<Categories> Source)>();
+        var preloaded = new IModule[Variables.Length];
+
+        for (int i = 0; i < Variables.Length; i++)
+        {
+            var source = Variables[i];
+            if (source is IFunction<Matrix> matrix)
+            {
+                matrices.Add((i, matrix));
+            }
+            else if (source is IFunction<Vector> vector)
+            {
+                vectors.Add((i, vector));
+            }
+            else if (source is IFunction<float> scalar)
+            {
+                scalars.Add((i, scalar));
+            }
+            else if (source is IFunction<Categories> categorySource)
+            {
+                categories.Add((i, categorySource));
+            }
+            else
+            {
+                preloaded[i] = source;
+            }
+        }
+
+        var totalSources = matrices.Count + vectors.Count + scalars.Count + categories.Count;
+        Parallel.For(0, totalSources, i =>
+        {
+            if (i < matrices.Count)
+            {
+                var (index, source) = matrices[i];
+                preloaded[index] = new PreloadedVariable(source.Name, source.Invoke());
+            }
+            else
+            {
+                var sourceIndex = i - matrices.Count;
+                if (sourceIndex < vectors.Count)
+                {
+                    var (index, source) = vectors[sourceIndex];
+                    preloaded[index] = new PreloadedVariable(source.Name, source.Invoke());
+                }
+                else if ((sourceIndex -= vectors.Count) < scalars.Count)
+                {
+                    var (index, source) = scalars[sourceIndex];
+                    preloaded[index] = new PreloadedVariable(source.Name, source.Invoke());
+                }
+                else
+                {
+                    sourceIndex -= scalars.Count;
+                    var (index, source) = categories[sourceIndex];
+                    preloaded[index] = new PreloadedVariable(source.Name, source.Invoke());
+                }
+            }
+        });
+        return preloaded;
+    }
+
+    /// <summary>
+    /// Computed results own pooled storage and must be disposed by the caller.
+    /// Expressions returning an input directly leave that input borrowed.
+    /// </summary>
     public override Matrix Invoke()
     {
         string? error = null;
         // compile and optimize the expression
-        var expressionString = Expression.Invoke();
-        if (PreviousExpression == null || expressionString != PreviousExpressionString)
+        if (!_expressionCache.TryGet(Expression.Invoke(), out var expression, ref error))
         {
-            PreviousExpressionString = expressionString;
-            if (!TMG.Frameworks.Data.Processing.AST.Compiler.Compile(expressionString, out var expression, ref error))
-            {
-                throw new XTMFRuntimeException(this, error);
-            }
-            PreviousExpression = expression;
+            throw new XTMFRuntimeException(this, error);
         }
-        var result = PreviousExpression.Evaluate(Variables);
+        using var context = new EvaluationContext();
+        var result = expression.Evaluate(LoadVariables(), context);
         if (result.Error)
         {
             throw new XTMFRuntimeException(this, result.ErrorMessage);
@@ -56,6 +119,7 @@ public class EvaluateMatrix : BaseFunction<Matrix>
         // this easy case, the expression was of the correct type
         if (result.IsOdResult)
         {
+            context.Detach(result);
             return result.OdData;
         }
         // if the result ended up being a

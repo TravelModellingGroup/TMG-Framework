@@ -17,6 +17,7 @@
     along with XTMF.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+using System.Buffers;
 using TMG;
 using TMG.Frameworks.Data.Processing.AST;
 using XTMF2;
@@ -841,6 +842,15 @@ public class TestCompiler
     }
 
     [TestMethod]
+    public void TestMatrixExponential()
+    {
+        CompareMatrix("E() ^ A", new IModule[]
+        {
+                CreateMatrixData("A", -1, 0, 1, 2)
+        }, MathF.Exp(-1.0f), MathF.Exp(0.0f), MathF.Exp(1.0f), MathF.Exp(2.0f));
+    }
+
+    [TestMethod]
     public void TestMatrixExponent2()
     {
         CompareMatrix("(A + 1) ^ (B - 1)", new IModule[]
@@ -1291,6 +1301,176 @@ public class TestCompiler
         var result = ex.Evaluate(new IModule[0]);
         Assert.IsTrue(result.IsValue, "The result was not a scalar!");
         Assert.AreEqual(6.0f, result.LiteralValue, 0.000001f);
+    }
+
+    [TestMethod]
+    public void ReductionBufferIsReusedWithBorrowedOperandsAndOutputEscapes()
+    {
+        using var a = new Matrix(matrixCategories, matrixCategories);
+        using var b = new Matrix(matrixCategories, matrixCategories);
+        using var c = new Matrix(matrixCategories, matrixCategories);
+        a.Data.Fill(1f);
+        b.Data.Fill(2f);
+        c.Data.Fill(3f);
+        string? error = null;
+        Assert.IsTrue(Compiler.Compile("A + Sum(B + C)", out var expression, ref error), error);
+        using var pool = new TrackingMemoryPool();
+        Matrix output;
+        using (var context = new EvaluationContext(pool))
+        {
+            var result = expression.Evaluate(
+                [new MatrixSource(a) { Name = "A" }, new MatrixSource(b) { Name = "B" }, new MatrixSource(c) { Name = "C" }],
+                context);
+            Assert.IsFalse(result.Error, result.ErrorMessage);
+            Assert.AreEqual(1, pool.RentCount);
+            context.Detach(result);
+            output = result.OdData;
+        }
+
+        using (output)
+        {
+            CollectionAssert.AreEqual(new[] { 21f, 21f, 21f, 21f }, output.Data.ToArray());
+            Assert.AreEqual(1, pool.Outstanding);
+            Assert.AreEqual(1f, a.Data[0]);
+            Assert.AreEqual(2f, b.Data[0]);
+            Assert.AreEqual(3f, c.Data[0]);
+        }
+        Assert.AreEqual(0, pool.Outstanding);
+    }
+
+    [TestMethod]
+    public void OrientationViewsPreserveTemporaryOwnership()
+    {
+        using var v = new Vector(vectorCategories);
+        using var w = new Vector(vectorCategories);
+        v.Data.Fill(1f);
+        w.Data.Fill(2f);
+        string? error = null;
+        Assert.IsTrue(Compiler.Compile("AsVertical(V + W) + AsVertical(V)", out var expression, ref error), error);
+        using var pool = new TrackingMemoryPool();
+        using (var context = new EvaluationContext(pool))
+        {
+            var result = expression.Evaluate(
+                [new VectorSource(v) { Name = "V" }, new VectorSource(w) { Name = "W" }], context);
+            Assert.IsFalse(result.Error, result.ErrorMessage);
+            Assert.AreEqual(ComputationResult.VectorDirection.Vertical, result.Direction);
+            CollectionAssert.AreEqual(new[] { 4f, 4f, 4f, 4f }, result.VectorData.Data.ToArray());
+            Assert.AreEqual(1, pool.RentCount);
+        }
+        Assert.AreEqual(0, pool.Outstanding);
+        Assert.AreEqual(1f, v.Data[0]);
+        Assert.AreEqual(2f, w.Data[0]);
+    }
+
+    [TestMethod]
+    public void RecycledCategoryVectorsAndMatricesAreCleared()
+    {
+        string? error = null;
+        Assert.IsTrue(Compiler.Compile("IdentityMatrix(Map)", out var identity, ref error), error);
+        Assert.IsTrue(Compiler.Compile("ZeroMatrix(Map)", out var zero, ref error), error);
+        using var pool = new TrackingMemoryPool();
+        using (var context = new EvaluationContext(pool))
+        {
+            var sources = new IModule[] { global::TMG.Test.Utilities.Helper.CreateParameter(vectorCategories, "Map") };
+            var first = identity.Evaluate(sources, context);
+            Assert.IsFalse(first.Error, first.ErrorMessage);
+            for (int i = 0; i < first.OdData.Data.Length; i++)
+            {
+                Assert.AreEqual(i % 5 == 0 ? 1f : 0f, first.OdData.Data[i]);
+            }
+            first.OdData.Data.Fill(9f);
+            context.ReleaseOperands(null, [first]);
+            var second = zero.Evaluate(sources, context);
+            Assert.IsFalse(second.Error, second.ErrorMessage);
+            foreach (var value in second.OdData.Data)
+            {
+                Assert.AreEqual(0f, value);
+            }
+            Assert.AreEqual(2, pool.RentCount);
+        }
+        Assert.AreEqual(0, pool.Outstanding);
+    }
+
+    [TestMethod]
+    [DataRow("If(1, A + B, Missing)")]
+    [DataRow("Matrix(Map)")]
+    public void EvaluationErrorsReleaseAllOwnedBuffers(string text)
+    {
+        using var a = new Matrix(matrixCategories, matrixCategories);
+        using var b = new Matrix(matrixCategories, matrixCategories);
+        a.Data.Fill(1f);
+        b.Data.Fill(2f);
+        string? error = null;
+        Assert.IsTrue(Compiler.Compile(text, out var expression, ref error), error);
+        using var pool = new TrackingMemoryPool();
+        using (var context = new EvaluationContext(pool))
+        {
+            var result = expression.Evaluate(
+                [new MatrixSource(a) { Name = "A" }, new MatrixSource(b) { Name = "B" },
+                    global::TMG.Test.Utilities.Helper.CreateParameter(matrixCategories, "Map")], context);
+            Assert.IsTrue(result.Error);
+            Assert.IsGreaterThan(0, pool.RentCount);
+        }
+        Assert.AreEqual(0, pool.Outstanding);
+        Assert.AreEqual(1f, a.Data[0]);
+        Assert.AreEqual(2f, b.Data[0]);
+    }
+
+    [TestMethod]
+    public void ParallelEvaluationExceptionsReleaseOtherBranches()
+    {
+        using var a = new Matrix(matrixCategories, matrixCategories);
+        a.Data.Fill(1f);
+        string? error = null;
+        Assert.IsTrue(Compiler.Compile("If(1, A + 1, Broken)", out var expression, ref error), error);
+        using var pool = new TrackingMemoryPool();
+        using (var context = new EvaluationContext(pool))
+        {
+            global::TMG.Test.Utilities.Helper.ThrowsException<AggregateException>(() => expression.Evaluate(
+                [new MatrixSource(a) { Name = "A" }, new ThrowingMatrixSource() { Name = "Broken" }], context));
+        }
+        Assert.AreEqual(0, pool.Outstanding);
+        Assert.AreEqual(1f, a.Data[0]);
+    }
+
+    private sealed class ThrowingMatrixSource : BaseFunction<Matrix>
+    {
+        public override Matrix Invoke() => throw new InvalidOperationException("Test source failed.");
+    }
+
+    private sealed class TrackingMemoryPool : MemoryPool<float>
+    {
+        private int _rents;
+        private int _outstanding;
+
+        public int RentCount => _rents;
+        public int Outstanding => _outstanding;
+        public override int MaxBufferSize => MemoryPool<float>.Shared.MaxBufferSize;
+
+        public override IMemoryOwner<float> Rent(int minBufferSize = -1)
+        {
+            var owner = MemoryPool<float>.Shared.Rent(minBufferSize);
+            owner.Memory.Span.Fill(7f);
+            Interlocked.Increment(ref _rents);
+            Interlocked.Increment(ref _outstanding);
+            return new TrackedOwner(this, owner);
+        }
+
+        protected override void Dispose(bool disposing) { }
+
+        private sealed class TrackedOwner(TrackingMemoryPool pool, IMemoryOwner<float> owner) : IMemoryOwner<float>
+        {
+            private bool _disposed;
+            public Memory<float> Memory => owner.Memory;
+
+            public void Dispose()
+            {
+                Assert.IsFalse(_disposed, "A pooled owner was disposed twice.");
+                _disposed = true;
+                owner.Dispose();
+                Interlocked.Decrement(ref pool._outstanding);
+            }
+        }
     }
 
     /// <summary>

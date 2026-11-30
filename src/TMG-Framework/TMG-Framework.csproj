@@ -25,6 +25,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>TMG-Framework.Test</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="XTMF2">
       <HintPath>..\..\..\XTMF2-Dev\XTMF2.dll</HintPath>
     </Reference>

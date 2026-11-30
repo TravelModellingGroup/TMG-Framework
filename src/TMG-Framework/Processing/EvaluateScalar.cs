@@ -17,6 +17,8 @@
     along with TMG-Framework for XTMF2.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+using TMG.Frameworks.Data.Processing.AST;
+
 namespace TMG.Processing;
 
 [Module(Name = "Evaluate Scalar", Description = "Evaluate a scalar given the expression.",
@@ -29,15 +31,18 @@ public class EvaluateScalar : BaseFunction<float>
     [SubModule(Name = "Variables", Description = "The variables to use in our expression", Index = 1)]
     public IModule[] Variables = null!;
 
+    private readonly ExpressionCache _expressionCache = new();
+
     public override float Invoke()
     {
         string? error = null;
         // compile and optimize the expression
-        if (!TMG.Frameworks.Data.Processing.AST.Compiler.Compile(Expression.Invoke(), out var expression, ref error))
+        if (!_expressionCache.TryGet(Expression.Invoke(), out var expression, ref error))
         {
             throw new XTMFRuntimeException(this, error);
         }
-        var result = expression.Evaluate(Variables);
+        using var context = new EvaluationContext();
+        var result = expression.Evaluate(Variables, context);
         if (result.Error)
         {
             throw new XTMFRuntimeException(this, result.ErrorMessage);

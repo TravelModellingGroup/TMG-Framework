@@ -17,6 +17,8 @@
     along with TMG-Framework for XTMF2.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+using System.Buffers;
+
 namespace TMG.Test.Data;
 
 [TestClass]
@@ -27,6 +29,43 @@ public class MatrixTest
     {
         var categories = CreateMap();
         var matrix = new Matrix(categories, categories);
+    }
+
+    [TestMethod]
+    public void PooledConstructorsClearDirtyStorage()
+    {
+        var categories = CreateMap();
+        using var pool = new DirtyMemoryPool();
+        using var vector = new Vector(categories);
+        using var source = new Matrix(categories, categories);
+        source.Data.Fill(9f);
+        using var fromCategories = new Matrix(categories, categories, pool);
+        using var fromVector = new Matrix(vector, pool);
+        using var fromMatrix = new Matrix(source, pool);
+
+        foreach (var matrix in new[] { fromCategories, fromVector, fromMatrix })
+        {
+            Assert.AreEqual(categories.Count * categories.Count, matrix.Data.Length);
+            foreach (var value in matrix.Data)
+            {
+                Assert.AreEqual(0f, value);
+            }
+        }
+        Assert.AreEqual(9f, source.Data[0]);
+    }
+
+    private sealed class DirtyMemoryPool : MemoryPool<float>
+    {
+        public override int MaxBufferSize => MemoryPool<float>.Shared.MaxBufferSize;
+
+        public override IMemoryOwner<float> Rent(int minBufferSize = -1)
+        {
+            var owner = MemoryPool<float>.Shared.Rent(minBufferSize);
+            owner.Memory.Span.Fill(7f);
+            return owner;
+        }
+
+        protected override void Dispose(bool disposing) { }
     }
 
     [TestMethod]

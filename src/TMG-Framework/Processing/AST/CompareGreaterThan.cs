@@ -28,7 +28,7 @@ public sealed class CompareGreaterThan : BinaryExpression
 
     }
 
-    public override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs)
+    internal override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs, EvaluationContext context)
     {
         // see if we have two values, in this case we can skip doing the matrix operation
         if (lhs.IsValue && rhs.IsValue)
@@ -40,14 +40,14 @@ public sealed class CompareGreaterThan : BinaryExpression
         {
             if (rhs.IsVectorResult)
             {
-                var retVector = rhs.Accumulator ? rhs.VectorData : new Vector(rhs.VectorData);
+                var retVector = rhs.Accumulator ? rhs.VectorData : context.RentVector(rhs.VectorData);
                 var flat = retVector.Data;
                 VectorHelper.FlagIfGreaterThan(flat, lhs.LiteralValue, rhs.VectorData.Data);
                 return new ComputationResult(retVector, true, rhs.Direction);
             }
             else
             {
-                var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                 VectorHelper.FlagIfGreaterThan(retMatrix.Data, lhs.LiteralValue, rhs.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }
@@ -56,7 +56,7 @@ public sealed class CompareGreaterThan : BinaryExpression
         {
             if (lhs.IsVectorResult)
             {
-                var retVector = lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData);
+                var retVector = lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData);
                 var flat = retVector.Data;
                 VectorHelper.FlagIfGreaterThan(flat, lhs.VectorData.Data, rhs.LiteralValue);
                 return new ComputationResult(retVector, true, lhs.Direction);
@@ -64,7 +64,7 @@ public sealed class CompareGreaterThan : BinaryExpression
             else
             {
                 // matrix / float
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                 VectorHelper.FlagIfGreaterThan(retMatrix.Data, lhs.OdData.Data, rhs.LiteralValue);
                 return new ComputationResult(retMatrix, true);
             }
@@ -75,13 +75,13 @@ public sealed class CompareGreaterThan : BinaryExpression
             {
                 if (lhs.IsVectorResult && rhs.IsVectorResult)
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : new Vector(lhs.VectorData));
+                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : context.RentVector(lhs.VectorData));
                     VectorHelper.FlagIfGreaterThan(retMatrix.Data, lhs.VectorData.Data, rhs.VectorData.Data);
                     return new ComputationResult(retMatrix, true, lhs.Direction);
                 }
                 else if (lhs.IsVectorResult)
                 {
-                    var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData);
+                    var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData);
                     var flatRet = retMatrix.Data;
                     var flatRhs = rhs.OdData.Data;
                     var flatLhs = lhs.VectorData.Data;
@@ -108,7 +108,7 @@ public sealed class CompareGreaterThan : BinaryExpression
                 }
                 else
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData);
+                    var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData);
                     var flatRet = retMatrix.Data;
                     var flatLhs = lhs.OdData.Data;
                     var flatRhs = rhs.VectorData.Data;
@@ -136,7 +136,7 @@ public sealed class CompareGreaterThan : BinaryExpression
             }
             else
             {
-                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : new Matrix(lhs.OdData));
+                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : context.RentMatrix(lhs.OdData));
                 VectorHelper.FlagIfGreaterThan(retMatrix.Data, lhs.OdData.Data, rhs.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }

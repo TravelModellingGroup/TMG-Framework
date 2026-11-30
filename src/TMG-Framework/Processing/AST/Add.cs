@@ -86,7 +86,7 @@ public class Add : BinaryExpression
         return true;
     }
 
-    public override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs)
+    internal override ComputationResult Evaluate(ComputationResult lhs, ComputationResult rhs, EvaluationContext context)
     {
         // see if we have two values, in this case we can skip doing the matrix operation
         if (lhs.IsValue && rhs.IsValue)
@@ -98,14 +98,14 @@ public class Add : BinaryExpression
         {
             if (rhs.IsVectorResult)
             {
-                var retVector = rhs.Accumulator ? rhs.VectorData : new Vector(rhs.VectorData.Categories);
+                var retVector = rhs.Accumulator ? rhs.VectorData : context.RentVector(rhs.VectorData.Categories);
                 var flat = retVector.Data;
                 VectorHelper.Add(flat, rhs.VectorData.Data, lhs.LiteralValue);
                 return new ComputationResult(retVector, true);
             }
             else
             {
-                var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData.RowCategories, rhs.OdData.ColumnCategories);
+                var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData.RowCategories, rhs.OdData.ColumnCategories);
                 VectorHelper.Add(retMatrix.Data, rhs.OdData.Data, lhs.LiteralValue);
                 return new ComputationResult(retMatrix, true);
             }
@@ -114,7 +114,7 @@ public class Add : BinaryExpression
         {
             if (lhs.IsVectorResult)
             {
-                var retVector = lhs.Accumulator ? lhs.VectorData : new Vector(lhs.VectorData.Categories);
+                var retVector = lhs.Accumulator ? lhs.VectorData : context.RentVector(lhs.VectorData.Categories);
                 var flat = retVector.Data;
                 VectorHelper.Add(flat, lhs.VectorData.Data, rhs.LiteralValue);
                 return new ComputationResult(retVector, true);
@@ -122,7 +122,7 @@ public class Add : BinaryExpression
             else
             {
                 // matrix / float
-                var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData.RowCategories, lhs.OdData.ColumnCategories);
+                var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData.RowCategories, lhs.OdData.ColumnCategories);
                 VectorHelper.Add(retMatrix.Data, lhs.OdData.Data, rhs.LiteralValue);
                 return new ComputationResult(retMatrix, true);
             }
@@ -133,13 +133,13 @@ public class Add : BinaryExpression
             {
                 if (lhs.IsVectorResult && rhs.IsVectorResult)
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : new Vector(lhs.VectorData));
+                    var retMatrix = lhs.Accumulator ? lhs.VectorData : (rhs.Accumulator ? rhs.VectorData : context.RentVector(lhs.VectorData));
                     VectorHelper.Add(retMatrix.Data, 0, lhs.VectorData.Data, 0, rhs.VectorData.Data, 0, retMatrix.Data.Length);
                     return new ComputationResult(retMatrix, true, lhs.Direction);
                 }
                 else if (lhs.IsVectorResult)
                 {
-                    var retMatrix = rhs.Accumulator ? rhs.OdData : new Matrix(rhs.OdData.RowCategories, rhs.OdData.ColumnCategories);
+                    var retMatrix = rhs.Accumulator ? rhs.OdData : context.RentMatrix(rhs.OdData.RowCategories, rhs.OdData.ColumnCategories);
                     var flatLhs = lhs.VectorData.Data;
                     var rowSize = flatLhs.Length;
                     if (lhs.Direction == ComputationResult.VectorDirection.Vertical)
@@ -168,7 +168,7 @@ public class Add : BinaryExpression
                 }
                 else
                 {
-                    var retMatrix = lhs.Accumulator ? lhs.OdData : new Matrix(lhs.OdData.RowCategories, lhs.OdData.ColumnCategories);
+                    var retMatrix = lhs.Accumulator ? lhs.OdData : context.RentMatrix(lhs.OdData.RowCategories, lhs.OdData.ColumnCategories);
                     var flatLhs = lhs.OdData.Data;
                     var flatRhs = rhs.VectorData.Data;
                     var rowSize = flatRhs.Length;
@@ -199,7 +199,7 @@ public class Add : BinaryExpression
             }
             else
             {
-                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : new Matrix(lhs.OdData));
+                var retMatrix = lhs.Accumulator ? lhs.OdData : (rhs.Accumulator ? rhs.OdData : context.RentMatrix(lhs.OdData));
                 VectorHelper.Add(retMatrix.Data, lhs.OdData.Data, rhs.OdData.Data);
                 return new ComputationResult(retMatrix, true);
             }

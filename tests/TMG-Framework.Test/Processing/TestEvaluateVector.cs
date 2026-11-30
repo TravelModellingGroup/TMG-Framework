@@ -20,6 +20,7 @@
 
 using TMG.Processing;
 using TMG.Test.Utilities;
+using TMG.Frameworks.Data.Processing.AST;
 namespace TMG.Test.Processing;
 
 [TestClass]
@@ -46,6 +47,61 @@ public class TestEvaluateVector
         Assert.IsTrue(eval.RuntimeValidation(ref error), error);
         var res = eval.Invoke();
         Assert.IsNotNull(res);
+    }
+
+    [TestMethod]
+    public void RepeatedPooledEvaluationPreservesInputsAndResults()
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(2300));
+        using var a = new Vector(categories);
+        using var b = new Vector(categories);
+        a.Data.Fill(1f);
+        b.Data.Fill(2f);
+        var evaluator = new EvaluateVector
+        {
+            Expression = Helper.CreateParameter("(A + B) / 2"),
+            Variables = [Helper.CreateParameter(a, "A"), Helper.CreateParameter(b, "B")]
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            using var result = evaluator.Invoke();
+            Assert.AreEqual(1f, a.Data[0], "Input A was modified.");
+            Assert.AreEqual(2f, b.Data[0], "Input B was modified.");
+            Assert.AreEqual(1.5f, result.Data[0]);
+            Assert.AreEqual(1.5f, result.Data[^1]);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(3, "A * 2 + 3", 5f)]
+    [DataRow(2300, "A * 2 + 3", 5f)]
+    [DataRow(2300, "2 * A + 3", 5f)]
+    [DataRow(2300, "A * B + (A * 2 + 3)", 7f)]
+    public void OptimizedVectorFmaMatchesUnoptimizedEvaluation(int size, string text, float expected)
+    {
+        var categories = MapHelper.LoadMap(MapHelper.WriteCSV(size));
+        using var a = new Vector(categories);
+        using var b = new Vector(categories);
+        a.Data.Fill(1f);
+        b.Data.Fill(2f);
+        var variables = new XTMF2.IModule[] { Helper.CreateParameter(a, "A"), Helper.CreateParameter(b, "B") };
+        string? error = null;
+        var buffer = text.ToCharArray();
+        Assert.IsTrue(Expression.Compile(buffer, 0, buffer.Length, out var unoptimized, ref error), error);
+        using var reference = unoptimized.Evaluate(variables).VectorData;
+        Assert.AreEqual(expected, reference.Data[0]);
+        var evaluator = new EvaluateVector
+        {
+            Expression = Helper.CreateParameter(text),
+            Variables = variables
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            using var result = evaluator.Invoke();
+            CollectionAssert.AreEqual(reference.Data.ToArray(), result.Data.ToArray());
+        }
+        Assert.AreEqual(1f, a.Data[0]);
+        Assert.AreEqual(2f, b.Data[0]);
     }
 }
 

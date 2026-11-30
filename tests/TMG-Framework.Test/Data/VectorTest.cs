@@ -17,6 +17,8 @@
     along with TMG-Framework for XTMF2.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+using System.Buffers;
+
 namespace TMG.Test.Data;
 
 [TestClass]
@@ -38,6 +40,19 @@ public class VectorTest
         Assert.AreEqual(3, vector[8]);
         Assert.AreEqual(4, vector[10]);
         Assert.AreEqual(0, vector[12]);
+    }
+
+    [TestMethod]
+    public void PooledVectorsPreserveCategoryLength()
+    {
+        var map = CreateMap();
+        using var vector = new Vector(map, MemoryPool<float>.Shared);
+        using var shapedVector = new Vector(vector, MemoryPool<float>.Shared);
+
+        Assert.AreEqual(map.Count, vector.Count);
+        Assert.AreEqual(map.Count, vector.Data.Length);
+        Assert.AreEqual(map.Count, shapedVector.Count);
+        Assert.AreEqual(map.Count, shapedVector.Data.Length);
     }
 
     private static Categories CreateMap()

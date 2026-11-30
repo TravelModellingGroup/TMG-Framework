@@ -1215,25 +1215,44 @@ public static partial class VectorHelper
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool AreBoundedBy(Span<float> data, float baseNumber, float maxVarriation)
     {
-        var baseV = new Vector<float>(baseNumber);
-        var maxmumVariationV = new Vector<float>(maxVarriation);
-        var remainder = data.Length % Vector<float>.Count;
-        var vectorData = (data.Slice(0, data.Length - remainder)).NonPortableCast<float, Vector<float>>();
-        int i = 0;
-        for (; i < vectorData.Length - 1; i += 2)
+        nuint i = 0;
+        var length = (nuint)data.Length;
+        ref var values = ref MemoryMarshal.GetReference(data);
+        if (Vector512.IsHardwareAccelerated && length >= (nuint)Vector512<float>.Count)
         {
-            if (System.Numerics.Vector.GreaterThanAny(System.Numerics.Vector.Abs(vectorData[i] - baseV), maxmumVariationV)
-                | System.Numerics.Vector.GreaterThanAny(System.Numerics.Vector.Abs(vectorData[i + 1] - baseV), maxmumVariationV))
+            var baseV = Vector512.Create(baseNumber);
+            var maxmumVariationV = Vector512.Create(maxVarriation);
+            var vectorCount = (nuint)Vector512<float>.Count;
+            for (; i <= length - vectorCount; i += vectorCount)
             {
-                return true;
+                var difference = Vector512.Abs(Vector512.LoadUnsafe(ref values, i) - baseV);
+                if (Vector512.GreaterThanAny(difference, maxmumVariationV))
+                {
+                    return false;
+                }
             }
         }
-        i *= Vector<float>.Count;
-        for (; i < data.Length; i++)
+        else if (System.Numerics.Vector.IsHardwareAccelerated)
         {
-            if (Math.Abs(data[i] - baseNumber) > maxVarriation)
+            var baseV = new Vector<float>(baseNumber);
+            var maxmumVariationV = new Vector<float>(maxVarriation);
+            var remainder = data.Length % Vector<float>.Count;
+            var vectorData = data.Slice(0, data.Length - remainder).NonPortableCast<float, Vector<float>>();
+            for (int vectorIndex = 0; vectorIndex < vectorData.Length; vectorIndex++)
             {
-                return true;
+                if (System.Numerics.Vector.GreaterThanAny(System.Numerics.Vector.Abs(vectorData[vectorIndex] - baseV), maxmumVariationV))
+                {
+                    return false;
+                }
+            }
+            i = (nuint)(data.Length - remainder);
+        }
+
+        for (; i < length; i++)
+        {
+            if (Math.Abs(Unsafe.Add(ref values, i) - baseNumber) > maxVarriation)
+            {
+                return false;
             }
         }
         return true;
