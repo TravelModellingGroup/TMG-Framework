@@ -93,8 +93,8 @@ public class TestLoadMatrix
                 RowCategories = Helper.CreateParameter(map),
                 ColumnCategories = Helper.CreateParameter(map),
                 OriginColumn = Helper.CreateParameter(0),
-                DestinationColumn = Helper.CreateParameter(0),
-                DataColumn = Helper.CreateParameter(0),
+                DestinationColumn = Helper.CreateParameter(1),
+                DataColumn = Helper.CreateParameter(2),
                 Compressed = Helper.CreateParameter(false)
             };
             var vector = matrixLoader.Invoke();
@@ -104,10 +104,11 @@ public class TestLoadMatrix
             {
                 for (int j = 0; j < map.Count; j++)
                 {
-                    if (Math.Abs((2.0f + i * j) - vData[i * map.Count + j]) < 0.00001f)
+                    if (i == 0 && j == 0)
                     {
-                        Assert.AreEqual(2.0f + i * j, vData[i * map.Count + j], 0.00001f);
+                        continue;
                     }
+                    Assert.AreEqual(2.0f + i * j, vData[i * map.Count + j], 0.00001f);
                 }
             }
         }

@@ -62,7 +62,7 @@ public sealed class LoadMatrixFromCSVThirdNormalized : BaseFunction<Matrix>
         {
             throw new XTMFRuntimeException(this, "Column indexes must be greater than or equal to zero!");
         }
-        var minColumnSize = Math.Max(originColumn, dataColumn);
+        var minColumnSize = Math.Max(originColumn, Math.Max(destinationColumn, dataColumn));
         var stream = Input.Invoke();
         using var decompressor = compressed
             ? new GZipStream(stream, CompressionMode.Decompress, true)
@@ -78,7 +78,7 @@ public sealed class LoadMatrixFromCSVThirdNormalized : BaseFunction<Matrix>
                 {
                     int flatOrigin, flatDestination;
                     reader.Get(out int originIndex, originColumn);
-                    reader.Get(out int destinationIndex, originColumn);
+                    reader.Get(out int destinationIndex, destinationColumn);
                     reader.Get(out float dataValue, dataColumn);
                     if ((flatOrigin = rowCategories.GetFlatIndex(originIndex)) >= 0 && (flatDestination = columnCategories.GetFlatIndex(destinationIndex)) >= 0)
                     {
